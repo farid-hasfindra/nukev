@@ -1,10 +1,20 @@
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
 
-const isPublicRoute = createRouteMatcher(['/', '/api/uploadthing', '/api/comments/validate', '/sign-in(.*)', '/sign-up(.*)']);
+const isPublicRoute = createRouteMatcher([
+  '/',
+  '/api/uploadthing(.*)',   // semua sub-route Uploadthing
+  '/api/comments(.*)',      // route AI validation
+  '/sign-in(.*)',
+  '/sign-up(.*)',
+]);
 
-export default clerkMiddleware((auth, request) => {
+export default clerkMiddleware(async (auth, request) => {
   if (!isPublicRoute(request)) {
-    auth().protect();
+    const { userId } = await auth();
+    if (!userId) {
+      const { redirectToSignIn } = await auth();
+      return redirectToSignIn();
+    }
   }
 });
 

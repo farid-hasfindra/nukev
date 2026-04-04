@@ -5,7 +5,8 @@ import {
   timestamp, 
   boolean, 
   doublePrecision, 
-  integer 
+  integer,
+  unique
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
@@ -25,7 +26,8 @@ export const posts = pgTable("posts", {
   mediaType: text("media_type"), // 'video' | 'image'
   duration: doublePrecision("duration"),
   caption: text("caption"),
-  context: text("context"), // For AI spoiler validation
+  context: text("context"),
+  likesCount: integer("likes_count").default(0).notNull(), // ← kolom like counter
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -39,10 +41,21 @@ export const comments = pgTable("comments", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-// Relasi Antar Tabel
+// Tabel likes — satu baris per (userId, postId) agar tidak bisa like dua kali
+export const likes = pgTable("likes", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  postId: integer("post_id").references(() => posts.id, { onDelete: "cascade" }).notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => ({
+  uniqueUserPost: unique().on(table.userId, table.postId),
+}));
+
+// ── Relasi ──────────────────────────────────────────────────────────────
 export const profilesRelations = relations(profiles, ({ many }) => ({
   posts: many(posts),
   comments: many(comments),
+  likes: many(likes),
 }));
 
 export const postsRelations = relations(posts, ({ one, many }) => ({
@@ -51,6 +64,7 @@ export const postsRelations = relations(posts, ({ one, many }) => ({
     references: [profiles.id],
   }),
   comments: many(comments),
+  likes: many(likes),
 }));
 
 export const commentsRelations = relations(comments, ({ one }) => ({
@@ -61,5 +75,12 @@ export const commentsRelations = relations(comments, ({ one }) => ({
   profile: one(profiles, {
     fields: [comments.userId],
     references: [profiles.id],
+  }),
+}));
+
+export const likesRelations = relations(likes, ({ one }) => ({
+  post: one(posts, {
+    fields: [likes.postId],
+    references: [posts.id],
   }),
 }));

@@ -1,10 +1,10 @@
 "use server";
 
 import { db } from "@/db";
-import { comments, posts, profiles } from "@/db/schema";
+import { comments, likes, posts, profiles } from "@/db/schema";
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 export async function ensureProfile() {
   const { userId } = auth();
@@ -86,4 +86,36 @@ export async function validateCommentSpoiler(context: string, text: string) {
     // Fallback jika API backend mati: dianggap bukan spoiler agar tidak mengganggu user experience berlebihan
     return { is_spoiler: false, reason: "" };
   }
+}
+
+export async function toggleLike(postId: number) {
+  const userId = await ensureProfile();
+  if (!userId) throw new Error("Unauthorized");
+
+  // Cek apakah sudah di-like
+  const existingLike = await db.query.likes.findFirst({
+    where: and(eq(likes.postId, postId), eq(likes.userId, userId)),
+  });
+
+  if (existingLike) {
+    // Unlike: hapus baris di likes dan kurangi counter di posts
+    await db.transaction(async (tx) => {
+      await tx.delete(likes).where(
+        and(eq(likes.postId, postId), eq(likes.userId, userId))
+      );
+      await tx.update(posts)
+        .set({ likesCount: sql`${posts.likesCount} - 1` })
+        .where(eq(posts.id, postId));
+    });
+  } else {
+    // Like: tambah baris di likes dan tambah counter di posts
+    await db.transaction(async (tx) => {
+      await tx.insert(likes).values({ postId, userId });
+      await tx.update(posts)
+        .set({ likesCount: sql`${posts.likesCount} + 1` })
+        .where(eq(posts.id, postId));
+    });
+  }
+
+  revalidatePath("/");
 }

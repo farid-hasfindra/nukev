@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { X, Upload, Film, Image as ImageIcon, CheckCircle2, AlertCircle } from "lucide-react";
-import { UploadDropzone } from "@/utils/uploadthing";
+import { useState, useRef, useCallback } from "react";
+import { X, Film, ImageIcon, CheckCircle2, AlertCircle, Sparkles, Upload, FilePlus2 } from "lucide-react";
+import { useUploadThing } from "@/utils/uploadthing";
 import { createPost } from "@/app/actions";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -11,130 +11,273 @@ interface UploadModalProps {
   onClose: () => void;
 }
 
+type Step = "pick" | "details" | "uploading" | "success";
+
 export default function UploadModal({ isOpen, onClose }: UploadModalProps) {
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
+  const [step, setStep] = useState<Step>("pick");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string>("");
+  const [fileType, setFileType] = useState<"video" | "image">("image");
+  const [caption, setCaption] = useState("");
+  const [context, setContext] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const { startUpload } = useUploadThing("mediaPost", {
+    onUploadProgress: (p) => setUploadProgress(p),
+    onClientUploadComplete: async (res) => {
+      const file = res?.[0];
+      if (!file) return;
+      // v7 menggunakan ufsUrl, v6 menggunakan url
+      const mediaUrl = (file as any).ufsUrl ?? file.url;
+      try {
+        await createPost({ mediaUrl, mediaType: fileType, caption, context });
+        setUploadProgress(100);
+        setStep("success");
+        setTimeout(() => handleClose(), 2200);
+      } catch {
+        setError("Upload berhasil tapi gagal simpan ke database.");
+        setStep("details");
+      }
+    },
+    onUploadError: (err) => {
+      setError(`Upload gagal: ${err.message}`);
+      setStep("details");
+    },
+  });
+
+  const handleClose = () => {
+    setStep("pick"); setSelectedFile(null); setPreviewUrl("");
+    setCaption(""); setContext(""); setError(null); setUploadProgress(0);
+    onClose();
+  };
+
+  const processFile = (file: File) => {
+    const isVideo = file.type.startsWith("video/");
+    const isImage = file.type.startsWith("image/");
+    if (!isVideo && !isImage) { setError("Format tidak didukung."); return; }
+    const maxSize = isVideo ? 16 * 1024 * 1024 : 4 * 1024 * 1024;
+    if (file.size > maxSize) { setError(`Maks ${isVideo ? "16MB" : "4MB"}.`); return; }
+    setError(null);
+    setSelectedFile(file);
+    setFileType(isVideo ? "video" : "image");
+    setPreviewUrl(URL.createObjectURL(file));
+    setStep("details");
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) processFile(file);
+    e.target.value = "";
+  };
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault(); setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) processFile(file);
+  }, []);
+
+  const handlePublish = async () => {
+    if (!selectedFile) return;
+    setError(null);
+    setStep("uploading");
+    setUploadProgress(0);
+    await startUpload([selectedFile]);
+  };
 
   if (!isOpen) return null;
+
+  const stepIndex = step === "pick" ? 0 : step === "details" ? 1 : step === "uploading" ? 2 : 3;
+  const stepLabels = ["Pilih File", "Detail", "Upload", "Selesai"];
 
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6">
-          {/* Backdrop with Blur */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-            className="absolute inset-0 bg-black/80 backdrop-blur-sm"
-          />
+        <div className="fixed inset-0 z-[150] flex items-center justify-center">
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            onClick={step !== "uploading" ? handleClose : undefined}
+            className="absolute inset-0 bg-black/80 backdrop-blur-md" />
 
-          {/* Modal Container */}
           <motion.div
-            initial={{ scale: 0.9, opacity: 0, y: 20 }}
-            animate={{ scale: 1, opacity: 1, y: 0 }}
-            exit={{ scale: 0.9, opacity: 0, y: 20 }}
-            className="relative w-full max-w-2xl glass-dark rounded-3xl overflow-hidden shadow-2xl border border-white/10"
+            initial={{ scale: 0.93, opacity: 0, y: 20 }} animate={{ scale: 1, opacity: 1, y: 0 }}
+            exit={{ scale: 0.93, opacity: 0, y: 20 }}
+            transition={{ type: "spring", damping: 28, stiffness: 300 }}
+            className="relative w-full max-w-[740px] mx-4 bg-[#1c1c1c] rounded-3xl overflow-hidden border border-white/8 shadow-[0_40px_100px_rgba(0,0,0,0.7)]"
           >
             {/* Header */}
-            <div className="px-8 py-6 border-b border-white/5 flex items-center justify-between bg-white/5">
+            <div className="flex items-center justify-between px-7 py-5 border-b border-white/6">
               <div>
-                <h2 className="text-2xl font-bold bg-gradient-to-r from-white to-zinc-400 bg-clip-text text-transparent">
-                  Unggah Konten
+                <h2 className="text-xl font-bold text-white">
+                  {step === "pick" && "Unggah Konten"}
+                  {step === "details" && "Detail Konten"}
+                  {step === "uploading" && "Mengunggah ke Cloud..."}
+                  {step === "success" && "Berhasil! 🎉"}
                 </h2>
-                <p className="text-zinc-500 text-sm mt-1">Bagikan momen terbaikmu dengan dunia</p>
+                <p className="text-white/40 text-xs mt-0.5">
+                  {step === "pick" && "Pilih atau seret file ke area di bawah"}
+                  {step === "details" && "Isi keterangan lalu publikasikan"}
+                  {step === "uploading" && `${uploadProgress}% tersimpan ke Uploadthing Cloud...`}
+                  {step === "success" && "Kontenmu sudah tampil di feed Nukev!"}
+                </p>
               </div>
-              <button
-                onClick={onClose}
-                className="p-2 hover:bg-white/10 rounded-full transition-colors text-zinc-400 hover:text-white"
-              >
-                <X size={24} />
-              </button>
+              {step !== "uploading" && (
+                <button onClick={handleClose} className="p-2 rounded-full hover:bg-white/10 text-white/40 hover:text-white transition-all">
+                  <X size={20} />
+                </button>
+              )}
             </div>
 
-            {/* Content Body */}
-            <div className="p-8">
-              {error && (
-                <motion.div 
-                  initial={{ opacity: 0, y: -10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="mb-6 p-4 bg-red-500/10 border border-red-500/20 rounded-2xl flex items-center gap-3 text-red-400"
-                >
-                  <AlertCircle size={20} />
-                  <p className="text-sm font-medium">{error}</p>
-                </motion.div>
-              )}
-
-              <div className="space-y-6">
-                <UploadDropzone
-                  endpoint="mediaPost"
-                  onUploadBegin={() => {
-                    setIsUploading(true);
-                    setError(null);
-                  }}
-                  onClientUploadComplete={async (res) => {
-                    const data = res[0];
-                    try {
-                      await createPost({
-                        mediaUrl: data.url,
-                        mediaType: data.url.match(/\.(mp4|webm|ogg)$/i) ? "video" : "image",
-                        caption: "", // Bisa ditambah input caption nanti
-                        context: ""
-                      });
-                      setIsUploading(false);
-                      onClose();
-                    } catch (err) {
-                      setError("Gagal menyimpan data ke database.");
-                      setIsUploading(false);
-                    }
-                  }}
-                  onUploadError={(error: Error) => {
-                    setError(`Error: ${error.message}`);
-                    setIsUploading(false);
-                  }}
-                  onUploadProgress={(p) => setUploadProgress(p)}
-                  config={{ mode: "manual" }}
-                  appearance={{
-                    container: "border-2 border-dashed border-zinc-800 hover:border-indigo-500/50 bg-zinc-900/50 rounded-3xl p-12 transition-all duration-300",
-                    label: "text-zinc-400 font-medium text-lg",
-                    allowedContent: "text-zinc-500 text-sm mt-2"
-                  }}
-                />
-
-                {/* Info Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-8">
-                  <div className="p-4 bg-white/5 rounded-2xl border border-white/5 flex items-start gap-4">
-                    <div className="p-2 bg-indigo-500/10 rounded-xl text-indigo-400">
-                      <Film size={20} />
-                    </div>
-                    <div>
-                      <p className="text-sm font-bold text-zinc-200">Aturan Video</p>
-                      <p className="text-xs text-zinc-500 mt-1">Maksimal durasi 8 detik. Format MP4/WebM.</p>
-                    </div>
+            {/* Step Indicator */}
+            <div className="flex items-center gap-1 px-7 py-3 bg-white/2 border-b border-white/5">
+              {stepLabels.map((label, i) => (
+                <div key={label} className="flex items-center">
+                  <div className={`flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full transition-all
+                    ${i === stepIndex ? "text-white bg-[#FE2C55]/20 border border-[#FE2C55]/40" : i < stepIndex ? "text-[#FE2C55]" : "text-white/20"}`}>
+                    <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold flex-shrink-0
+                      ${i <= stepIndex ? "bg-[#FE2C55] text-white" : "bg-white/10 text-white/30"}`}>
+                      {i < stepIndex ? "✓" : i + 1}
+                    </span>
+                    {label}
                   </div>
-                  <div className="p-4 bg-white/5 rounded-2xl border border-white/5 flex items-start gap-4">
-                    <div className="p-2 bg-emerald-500/10 rounded-xl text-emerald-400">
-                      <ImageIcon size={20} />
+                  {i < stepLabels.length - 1 && <span className="text-white/15 mx-1 text-xs">›</span>}
+                </div>
+              ))}
+            </div>
+
+            <div className="p-7">
+              {/* ── Pilih File ── */}
+              {step === "pick" && (
+                <div className="space-y-4">
+                  {error && (
+                    <div className="flex items-start gap-3 p-3.5 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-sm">
+                      <AlertCircle size={17} className="flex-shrink-0 mt-0.5" /><span>{error}</span>
                     </div>
-                    <div>
-                      <p className="text-sm font-bold text-zinc-200">Aturan Gambar</p>
-                      <p className="text-xs text-zinc-500 mt-1">High resolution. Format JPG/PNG/WebP.</p>
+                  )}
+                  <div
+                    onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+                    onDragLeave={() => setIsDragging(false)}
+                    onDrop={handleDrop}
+                    onClick={() => fileInputRef.current?.click()}
+                    className={`flex flex-col items-center justify-center gap-5 p-14 rounded-2xl border-2 border-dashed transition-all duration-200 cursor-pointer
+                      ${isDragging ? "border-[#FE2C55] bg-[#FE2C55]/8 scale-[1.01]" : "border-white/12 bg-white/3 hover:border-white/25 hover:bg-white/5"}`}
+                  >
+                    <div className={`w-16 h-16 rounded-2xl flex items-center justify-center transition-all ${isDragging ? "bg-[#FE2C55]/20" : "bg-white/8"}`}>
+                      <FilePlus2 size={30} className={isDragging ? "text-[#FE2C55]" : "text-white/50"} />
+                    </div>
+                    <div className="text-center">
+                      <p className="text-white font-semibold text-base">{isDragging ? "Lepaskan file di sini!" : "Klik atau seret file ke sini"}</p>
+                      <p className="text-white/35 text-sm mt-1">Video atau gambar dari komputer</p>
+                    </div>
+                    <button type="button" onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
+                      className="px-7 py-2.5 bg-[#FE2C55] hover:bg-[#ff4d6d] text-white font-bold rounded-xl transition-all shadow-[0_4px_20px_rgba(254,44,85,0.35)] text-sm">
+                      Pilih File
+                    </button>
+                  </div>
+                  <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+                    className="hidden" onChange={handleFileChange} />
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="flex items-center gap-3 p-4 bg-white/4 rounded-2xl border border-white/6">
+                      <div className="w-9 h-9 rounded-xl bg-purple-500/15 flex items-center justify-center flex-shrink-0"><Film size={18} className="text-purple-400" /></div>
+                      <div><p className="text-white text-sm font-semibold">Video</p><p className="text-white/35 text-xs mt-0.5">MP4, WebM · Maks. 16MB</p></div>
+                    </div>
+                    <div className="flex items-center gap-3 p-4 bg-white/4 rounded-2xl border border-white/6">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500/15 flex items-center justify-center flex-shrink-0"><ImageIcon size={18} className="text-emerald-400" /></div>
+                      <div><p className="text-white text-sm font-semibold">Gambar</p><p className="text-white/35 text-xs mt-0.5">JPG, PNG, WebP · Maks. 4MB</p></div>
                     </div>
                   </div>
                 </div>
-              </div>
-            </div>
+              )}
 
-            {/* Loading Overlay */}
-            {isUploading && (
-              <div className="absolute inset-0 bg-black/60 backdrop-blur-md flex flex-col items-center justify-center z-50">
-                <div className="w-20 h-20 border-4 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin mb-6" />
-                <p className="text-xl font-bold text-white">Sedang Mengunggah...</p>
-                <p className="text-zinc-400 mt-2">{uploadProgress}% Selesai</p>
-              </div>
-            )}
+              {/* ── Detail ── */}
+              {step === "details" && selectedFile && (
+                <div className="flex gap-6">
+                  <div className="flex-shrink-0 w-[155px]">
+                    <div className="aspect-[9/16] rounded-2xl overflow-hidden bg-black border border-white/8 shadow-xl">
+                      {fileType === "video"
+                        ? <video src={previewUrl} className="w-full h-full object-cover" muted autoPlay loop />
+                        : <img src={previewUrl} alt="Preview" className="w-full h-full object-cover" />}
+                    </div>
+                    <p className="text-center text-white/25 text-[11px] mt-2 truncate">{selectedFile.name}</p>
+                  </div>
+                  <div className="flex-1 flex flex-col gap-4 min-w-0">
+                    {error && (
+                      <div className="flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs">
+                        <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />{error}
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-white text-sm font-semibold mb-2">Keterangan <span className="text-white/30 font-normal">(opsional)</span></label>
+                      <textarea value={caption} onChange={(e) => setCaption(e.target.value)}
+                        placeholder="Ceritakan momen ini..." maxLength={300} rows={4}
+                        className="w-full bg-white/5 border border-white/10 focus:border-[#FE2C55]/50 rounded-xl p-3.5 text-white text-sm placeholder:text-white/20 focus:outline-none transition-all resize-none" />
+                      <p className="text-white/20 text-xs text-right mt-1">{caption.length}/300</p>
+                    </div>
+                    <div>
+                      <label className="flex items-center gap-1.5 text-white text-sm font-semibold mb-2">
+                        <Sparkles size={13} className="text-[#FE2C55]" />
+                        Konteks Film / Seri
+                        <span className="text-white/30 font-normal text-xs">(AI Spoiler Shield)</span>
+                      </label>
+                      <input type="text" value={context} onChange={(e) => setContext(e.target.value)}
+                        placeholder="Contoh: One Piece, Avengers..."
+                        className="w-full bg-white/5 border border-white/10 focus:border-[#FE2C55]/50 rounded-xl px-3.5 py-3 text-white text-sm placeholder:text-white/20 focus:outline-none transition-all" />
+                    </div>
+                    <div className="flex gap-2 mt-auto pt-1">
+                      <button onClick={() => { setStep("pick"); setError(null); }}
+                        className="px-4 py-2.5 rounded-xl border border-white/10 text-white/50 hover:text-white hover:border-white/20 text-sm transition-all">
+                        ← Kembali
+                      </button>
+                      <button onClick={handlePublish}
+                        className="flex-1 py-2.5 bg-[#FE2C55] hover:bg-[#ff4d6d] text-white font-bold rounded-xl text-sm transition-all shadow-[0_4px_20px_rgba(254,44,85,0.3)]">
+                        🚀 Publikasikan
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ── Uploading ── */}
+              {step === "uploading" && (
+                <div className="flex flex-col items-center justify-center py-12 gap-6">
+                  <div className="relative w-24 h-24">
+                    <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
+                      <circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="8" />
+                      <motion.circle cx="50" cy="50" r="44" fill="none" stroke="#FE2C55" strokeWidth="8" strokeLinecap="round"
+                        strokeDasharray={276.46}
+                        animate={{ strokeDashoffset: 276.46 * (1 - uploadProgress / 100) }}
+                        transition={{ duration: 0.3 }} />
+                    </svg>
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <Upload size={26} className="text-[#FE2C55]" />
+                    </div>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-white font-bold text-xl">Mengunggah ke Cloud...</p>
+                    <p className="text-white/40 text-sm mt-1">{uploadProgress}% selesai</p>
+                  </div>
+                  <div className="w-full max-w-xs h-1.5 bg-white/8 rounded-full overflow-hidden">
+                    <motion.div className="h-full bg-[#FE2C55] rounded-full" animate={{ width: `${uploadProgress}%` }} transition={{ duration: 0.3 }} />
+                  </div>
+                </div>
+              )}
+
+              {/* ── Success ── */}
+              {step === "success" && (
+                <div className="flex flex-col items-center justify-center py-12 gap-5">
+                  <motion.div initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }}
+                    transition={{ type: "spring", damping: 12, stiffness: 200 }}
+                    className="w-24 h-24 bg-emerald-500/15 rounded-full flex items-center justify-center border border-emerald-500/30">
+                    <CheckCircle2 size={48} className="text-emerald-400" />
+                  </motion.div>
+                  <div className="text-center">
+                    <p className="text-white font-bold text-2xl">Berhasil diunggah! 🎉</p>
+                    <p className="text-white/40 text-sm mt-1">Tersimpan di Uploadthing Cloud & Neon Database.</p>
+                  </div>
+                </div>
+              )}
+            </div>
           </motion.div>
         </div>
       )}

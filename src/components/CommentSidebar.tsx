@@ -63,7 +63,7 @@ export default function CommentSidebar({ isOpen, onClose, post }: CommentSidebar
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", damping: 25, stiffness: 200 }}
-            className="fixed top-0 right-0 z-[120] h-full w-full max-w-md glass-dark border-l border-white/10 shadow-2xl flex flex-col"
+            className="fixed top-0 right-0 z-[120] h-full w-[420px] bg-[#1a1a1a] border-l border-white/8 shadow-2xl flex flex-col"
           >
             {/* Header */}
             <div className="p-6 border-b border-white/5 flex items-center justify-between bg-white/5">
@@ -99,7 +99,7 @@ export default function CommentSidebar({ isOpen, onClose, post }: CommentSidebar
                     <div className="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500 to-purple-500 flex-shrink-0" />
                     <div className="flex-1 space-y-1">
                       <div className="flex items-center justify-between">
-                        <p className="text-sm font-bold text-zinc-200">User_{comment.id.slice(0,4)}</p>
+                        <p className="text-sm font-bold text-zinc-200">User_#{String(comment.id).padStart(4, '0')}</p>
                         {comment.isSpoiler ? (
                           <div className="flex items-center gap-1 text-[10px] font-bold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded-full uppercase tracking-wider">
                             <ShieldAlert size={10} /> Spoiler
@@ -110,8 +110,8 @@ export default function CommentSidebar({ isOpen, onClose, post }: CommentSidebar
                           </div>
                         )}
                       </div>
-                      <p className={`text-sm leading-relaxed ${comment.isSpoiler ? 'filter blur-[4.5px] hover:blur-none transition-all cursor-pointer' : 'text-zinc-400'}`}>
-                        {comment.content}
+                      <p className={`text-sm leading-relaxed ${comment.isSpoiler ? 'filter blur-[4.5px] hover:blur-none transition-all cursor-pointer select-none' : 'text-zinc-400'}`}>
+                        {comment.text}
                       </p>
                       {comment.isSpoiler && (
                         <p className="text-[10px] text-zinc-500 italic mt-1">Disensor oleh Nukev AI: Contains spoilers</p>

@@ -17,7 +17,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="id">
-      <body className={`${inter.className} bg-zinc-950 text-zinc-50 overflow-hidden`}>
+      <body className={inter.className}>
         <ClerkProvider>
           {children}
         </ClerkProvider>

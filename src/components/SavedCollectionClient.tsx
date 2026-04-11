@@ -131,6 +131,34 @@ function FolderTreeItem({
   const [editName, setEditName] = useState(folder.name);
   const [isPending, startTransition] = useTransition();
   const [duplicateMode, setDuplicateMode] = useState<null | "choice">(null);
+  const [isCreatingSub, setIsCreatingSub] = useState(false);
+  const [newSubName, setNewSubName] = useState("");
+
+  function handleCreateSub() {
+    if (!newSubName.trim()) return;
+
+    if (isDemoMode) {
+      const newFolder: FolderItem = {
+        id: Date.now(),
+        name: newSubName.trim(),
+        parentId: folder.id,
+        userId: "demo-user"
+      };
+      const updatedFolders = [...folders, newFolder];
+      localStorage.setItem("nukev_demo_folders", JSON.stringify(updatedFolders));
+      setFolders(updatedFolders);
+      setNewSubName("");
+      setIsCreatingSub(false);
+      return;
+    }
+
+    startTransition(async function() {
+      await createFolder(newSubName.trim(), folder.id);
+      setNewSubName("");
+      setIsCreatingSub(false);
+      router.refresh();
+    });
+  }
 
   function handleFolderOpenMenu(e: React.MouseEvent) {
     e.stopPropagation();
@@ -323,6 +351,13 @@ function FolderTreeItem({
             ) : (
               <>
                 <button
+                  onClick={() => { setIsCreatingSub(true); setExpanded(true); setShowMenu(false); }}
+                  className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-left transition-colors group/item"
+                >
+                  <FolderPlus size={16} className="text-gray-400 group-hover/item:text-[#FACC15]" />
+                  <span className="font-semibold text-gray-200 group-hover/item:text-white">Buat Sub-folder</span>
+                </button>
+                <button
                   onClick={() => { setActiveFolderId(folder.id); setIsEditing(true); setShowMenu(false); }}
                   className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-left transition-colors group/item"
                 >
@@ -359,7 +394,7 @@ function FolderTreeItem({
       )}
       
       <AnimatePresence>
-        {hasChildren && expanded && (
+        {(hasChildren || isCreatingSub) && expanded && (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
@@ -367,7 +402,37 @@ function FolderTreeItem({
             transition={{ duration: 0.3, ease: "easeInOut" }}
             className="overflow-hidden ml-[19px] border-l border-white/10 mb-1"
           >
+            {isCreatingSub && (
+              <div className="flex items-center gap-2 pl-3 pr-2 py-1.5 mb-1 mt-1 group rounded-xl bg-white/5 border border-[#FACC15]/30 ml-2">
+                <FolderPlus size={14} className="text-[#FACC15] flex-shrink-0" />
+                <input
+                  autoFocus
+                  className="flex-1 bg-transparent text-[11px] text-white placeholder-gray-600 outline-none w-full min-w-0"
+                  placeholder="Nama folder..."
+                  value={newSubName}
+                  onChange={(e) => setNewSubName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleCreateSub();
+                    if (e.key === "Escape") setIsCreatingSub(false);
+                  }}
+                />
+                <button 
+                  onClick={handleCreateSub} 
+                  disabled={isPending || !newSubName.trim()}
+                  className="text-[#FACC15] disabled:opacity-40"
+                >
+                  <Check size={12}/>
+                </button>
+                <button 
+                  onClick={() => setIsCreatingSub(false)} 
+                  className="text-gray-400 hover:text-white"
+                >
+                  <X size={12}/>
+                </button>
+              </div>
+            )}
             {children.map(function(child) {
+
               return (
                 <FolderTreeItem
                   key={child.id}
@@ -532,13 +597,13 @@ export default function SavedCollectionClient({ folders: initialFolders, bookmar
   const hasContent = currentPosts.length > 0 || currentSubFolders.length > 0;
   const totalSaved = bookmarks.length;
 
-  const [isCreating, setIsCreating] = useState(false);
+  const [creatingType, setCreatingType] = useState<"none" | "root" | "sub">("none");
   const [newFolderName, setNewFolderName] = useState("");
   const [isPending, startTransition] = useTransition();
 
   function handleCreateFolder() {
     if (!newFolderName.trim()) return;
-    const parentId = activeFolderId === "watch-later" ? null : activeFolderId as number;
+    const parentId = creatingType === "root" ? null : (activeFolderId === "watch-later" ? null : activeFolderId as number);
 
     if (isDemoMode) {
       const newFolder: FolderItem = {
@@ -551,14 +616,14 @@ export default function SavedCollectionClient({ folders: initialFolders, bookmar
       localStorage.setItem("nukev_demo_folders", JSON.stringify(updatedFolders));
       setFolders(updatedFolders);
       setNewFolderName("");
-      setIsCreating(false);
+      setCreatingType("none");
       return;
     }
 
     startTransition(async function() {
       await createFolder(newFolderName.trim(), parentId);
       setNewFolderName("");
-      setIsCreating(false);
+      setCreatingType("none");
       // Refresh data server tanpa mengubah URL/state
       router.refresh();
     });
@@ -627,12 +692,60 @@ export default function SavedCollectionClient({ folders: initialFolders, bookmar
             <span className="ml-auto text-[10px] text-gray-600 tabular-nums">{watchLaterPosts.length}</span>
           </div>
 
-          {/* Divider + Folders */}
+          {/* Divider + Folders Header (Always visible) */}
+          <div className="px-3 pt-3 pb-1 flex items-center justify-between group/title">
+            <p className="text-[10px] text-gray-600 uppercase tracking-widest font-semibold italic">Folder Saya</p>
+            <button 
+              onClick={() => { setCreatingType("root"); setNewFolderName(""); }}
+              className="w-5 h-5 flex items-center justify-center rounded-md bg-[#FACC15]/10 hover:bg-[#FACC15]/20 text-[#FACC15] transition-all"
+              title="Buat Folder Baru"
+            >
+              <FolderPlus size={12} />
+            </button>
+          </div>
+
+          {/* Sidebar Inline Create Folder */}
+          <AnimatePresence>
+            {creatingType === "root" && (
+              <motion.div
+                initial={{ opacity: 0, x: -10 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -10 }}
+                className="mx-3 mt-1 mb-2 p-2 bg-white/5 border border-[#FACC15]/30 rounded-xl"
+              >
+                <input
+                  autoFocus
+                  className="w-full bg-transparent text-xs text-white placeholder-gray-600 outline-none mb-2 px-1"
+                  placeholder="Nama folder..."
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleCreateFolder();
+                    if (e.key === "Escape") setCreatingType("none");
+                  }}
+                />
+                <div className="flex gap-1">
+                  <button 
+                    onClick={handleCreateFolder}
+                    className="flex-1 bg-[#FACC15] text-black text-[10px] font-bold py-1 rounded-md"
+                  >
+                    Simpan
+                  </button>
+                  <button 
+                    onClick={() => setCreatingType("none")}
+                    className="px-2 bg-white/5 text-gray-400 text-[10px] py-1 rounded-md"
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Folder List */}
           {rootFolders.length > 0 && (
             <>
-              <div className="px-3 pt-3 pb-1">
-                <p className="text-[10px] text-gray-600 uppercase tracking-widest font-semibold">Folder Saya</p>
-              </div>
+
               {rootFolders.map(function(folder) {
                 return (
                   <FolderTreeItem
@@ -731,7 +844,7 @@ export default function SavedCollectionClient({ folders: initialFolders, bookmar
           <div className="flex items-center gap-2">
             {activeFolderId !== "watch-later" && (
               <button
-                onClick={function() { setIsCreating(true); setNewFolderName(""); }}
+                onClick={function() { setCreatingType("sub"); setNewFolderName(""); }}
                 className="flex items-center gap-2 px-4 py-2 bg-[#FACC15]/10 hover:bg-[#FACC15]/20 border border-[#FACC15]/30 hover:border-[#FACC15]/60 text-[#FACC15] text-sm font-bold rounded-xl transition-all"
               >
                 <FolderPlus size={16} />
@@ -745,9 +858,9 @@ export default function SavedCollectionClient({ folders: initialFolders, bookmar
           </div>
         </div>
 
-        {/* Inline Create Folder Form */}
+        {/* Inline Create Folder Form for Subfolders */}
         <AnimatePresence>
-          {isCreating && (
+          {creatingType === "sub" && (
             <motion.div
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
@@ -759,9 +872,7 @@ export default function SavedCollectionClient({ folders: initialFolders, bookmar
               </div>
               <div className="flex-1">
                 <p className="text-xs text-gray-500 mb-1">
-                  {activeFolderId === "watch-later"
-                    ? "Buat folder baru di root"
-                    : "Buat sub-folder di dalam " + currentFolderName}
+                  Buat sub-folder di dalam {currentFolderName}
                 </p>
                 <input
                   autoFocus
@@ -771,7 +882,7 @@ export default function SavedCollectionClient({ folders: initialFolders, bookmar
                   onChange={function(e) { setNewFolderName(e.target.value); }}
                   onKeyDown={function(e) {
                     if (e.key === "Enter") handleCreateFolder();
-                    if (e.key === "Escape") setIsCreating(false);
+                    if (e.key === "Escape") setCreatingType("none");
                   }}
                   className="w-full bg-transparent text-white text-sm font-semibold placeholder-gray-600 outline-none border-none"
                 />
@@ -785,7 +896,7 @@ export default function SavedCollectionClient({ folders: initialFolders, bookmar
                   <Check size={16} />
                 </button>
                 <button
-                  onClick={function() { setIsCreating(false); }}
+                  onClick={function() { setCreatingType("none"); }}
                   className="w-8 h-8 bg-white/5 hover:bg-white/10 text-gray-400 rounded-lg flex items-center justify-center transition-all"
                 >
                   <X size={16} />

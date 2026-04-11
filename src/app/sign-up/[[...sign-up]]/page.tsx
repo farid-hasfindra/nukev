@@ -12,10 +12,11 @@ export default function SignUpPage() {
       {/* Left branding */}
       <div className="hidden lg:flex flex-col justify-center px-16 flex-1 max-w-lg relative z-10">
         <div className="mb-10">
-          <h1 className="text-5xl font-black tracking-tight mb-3">
-            <span className="text-[#FACC15]">Nuke</span>
-            <span className="text-white">V</span>
-          </h1>
+          <img 
+            src="/nukev-logo.png" 
+            alt="NukeV 3D Logo" 
+            className="w-[320px] h-auto mb-4" 
+          />
           <p className="text-white/50 text-lg leading-relaxed">
             Bergabunglah dan mulai bagikan momenmu ke seluruh dunia.
           </p>

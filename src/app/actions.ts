@@ -1,7 +1,7 @@
 "use server";
 
 import { db } from "@/db";
-import { comments, likes, commentLikes, posts, profiles, folders, bookmarks } from "@/db/schema";
+import { comments, likes, commentLikes, posts, profiles, folders, bookmarks, follows } from "@/db/schema";
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { and, eq, sql } from "drizzle-orm";
@@ -36,6 +36,9 @@ export async function createPost(data: {
   duration?: number;
   caption?: string;
   context?: string;
+  isMovie?: boolean;
+  movieTitle?: string;
+  movieSynopsis?: string;
 }) {
   const userId = await ensureProfile();
   if (!userId) throw new Error("Unauthorized");
@@ -43,9 +46,31 @@ export async function createPost(data: {
   await db.insert(posts).values({
     userId,
     ...data,
+    isMovie: data.isMovie ?? false,
   });
 
   revalidatePath("/");
+}
+
+export async function analyzeMediaContent(imageBase64: string) {
+  try {
+    const response = await fetch(`${process.env.AI_BACKEND_URL}/api/v1/media/analyze`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ 
+        image_base64: imageBase64 
+      }),
+    });
+
+    if (!response.ok) throw new Error("Gagal menganalisis media");
+    
+    return await response.json();
+  } catch (error) {
+    console.error("Analyze Media Error:", error);
+    return { success: false, message: "Error connecting to AI service" };
+  }
 }
 
 export async function createComment(data: {
@@ -339,4 +364,91 @@ export async function duplicateFolder(folderId: number, includeContent: boolean)
 
   revalidatePath("/");
   return newFolder;
+}
+
+export async function checkUsernameAvailability(username: string) {
+  const { userId } = auth();
+  if (!userId) throw new Error("Unauthorized");
+
+  const existing = await db.query.profiles.findFirst({
+    where: eq(profiles.username, username),
+  });
+
+  // Jika tidak ada yang pakai, atau yang pakai adalah diri sendiri, maka available
+  if (!existing || existing.id === userId) return true;
+  return false;
+}
+
+export async function updateProfile(data: {
+  username?: string;
+  fullName?: string;
+  bio?: string;
+  avatarUrl?: string;
+  onboarded?: boolean;
+}) {
+  const userId = await ensureProfile();
+  if (!userId) throw new Error("Unauthorized");
+
+  // Jika ganti username, cek lagi keunikan di server
+  if (data.username) {
+    const isAvailable = await checkUsernameAvailability(data.username);
+    if (!isAvailable) throw new Error("Username sudah digunakan orang lain");
+  }
+
+  await db.update(profiles)
+    .set({ 
+      ...data,
+      updatedAt: new Date(),
+    })
+    .where(eq(profiles.id, userId));
+
+  revalidatePath("/");
+  revalidatePath("/profile");
+}
+
+export async function toggleFollow(followingId: string) {
+  const followerId = await ensureProfile();
+  if (!followerId) throw new Error("Unauthorized");
+  if (followerId === followingId) throw new Error("Tidak bisa mengikuti diri sendiri");
+
+  const existing = await db.query.follows.findFirst({
+    where: and(eq(follows.followerId, followerId), eq(follows.followingId, followingId)),
+  });
+
+  if (existing) {
+    await db.delete(follows).where(
+      and(eq(follows.followerId, followerId), eq(follows.followingId, followingId))
+    );
+  } else {
+    await db.insert(follows).values({
+      followerId,
+      followingId,
+    });
+  }
+
+  revalidatePath("/");
+}
+
+export async function getMe() {
+  const { userId } = auth();
+  if (!userId) return null;
+
+  return await db.query.profiles.findFirst({
+    where: eq(profiles.id, userId),
+    with: {
+      followers: true,
+      following: true,
+    }
+  });
+}
+
+export async function getProfileByUsername(username: string) {
+  return await db.query.profiles.findFirst({
+    where: eq(profiles.username, username),
+    with: {
+      posts: true,
+      followers: true,
+      following: true,
+    }
+  });
 }

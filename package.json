@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@clerk/nextjs": "^5.0.12",
+    "@clerk/themes": "^2.4.57",
     "@neondatabase/serverless": "^0.9.5",
     "@uploadthing/react": "^7.3.3",
     "clsx": "^2.1.1",

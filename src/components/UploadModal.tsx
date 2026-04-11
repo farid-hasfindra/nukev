@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, useRef, useCallback } from "react";
-import { X, Film, ImageIcon, CheckCircle2, AlertCircle, Sparkles, Upload, FilePlus2 } from "lucide-react";
+import { X, Film, ImageIcon, CheckCircle2, AlertCircle, Sparkles, Upload, FilePlus2, Loader2 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useUploadThing } from "@/utils/uploadthing";
+
 import { createPost } from "@/app/actions";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -14,16 +16,25 @@ interface UploadModalProps {
 type Step = "pick" | "details" | "uploading" | "success";
 
 export default function UploadModal({ isOpen, onClose }: UploadModalProps) {
+  const router = useRouter();
   const [step, setStep] = useState<Step>("pick");
+
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>("");
   const [fileType, setFileType] = useState<"video" | "image">("image");
   const [caption, setCaption] = useState("");
   const [context, setContext] = useState("");
+  const [isMovie, setIsMovie] = useState(false);
+  const [movieTitle, setMovieTitle] = useState("");
+  const [movieSynopsis, setMovieSynopsis] = useState("");
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [aiDetectedLabel, setAiDetectedLabel] = useState<string | null>(null);
+
   const [error, setError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
 
   const { startUpload } = useUploadThing("mediaPost", {
     onUploadProgress: (p) => setUploadProgress(p),
@@ -33,7 +44,15 @@ export default function UploadModal({ isOpen, onClose }: UploadModalProps) {
       // v7 menggunakan ufsUrl, v6 menggunakan url
       const mediaUrl = (file as any).ufsUrl ?? file.url;
       try {
-        await createPost({ mediaUrl, mediaType: fileType, caption, context });
+        await createPost({ 
+          mediaUrl, 
+          mediaType: fileType, 
+          caption, 
+          context,
+          isMovie,
+          movieTitle: isMovie ? context : undefined,
+          movieSynopsis: isMovie ? movieSynopsis : undefined
+        });
         setUploadProgress(100);
         setStep("success");
         setTimeout(() => handleClose(), 2200);
@@ -50,7 +69,9 @@ export default function UploadModal({ isOpen, onClose }: UploadModalProps) {
 
   const handleClose = () => {
     setStep("pick"); setSelectedFile(null); setPreviewUrl("");
-    setCaption(""); setContext(""); setError(null); setUploadProgress(0);
+    setCaption(""); setContext(""); setIsMovie(false);
+    setMovieTitle(""); setMovieSynopsis(""); setAiDetectedLabel(null);
+    setError(null); setUploadProgress(0); setIsAnalyzing(false);
     onClose();
   };
 
@@ -79,13 +100,115 @@ export default function UploadModal({ isOpen, onClose }: UploadModalProps) {
     if (file) processFile(file);
   }, []);
 
+  const triggerAIScan = async (file: File) => {
+    if (!isMovie) return;
+    setIsAnalyzing(true);
+    setAiDetectedLabel(null);
+    try {
+      let base64 = "";
+      if (file.type.startsWith("image/")) {
+        const reader = new FileReader();
+        base64 = await new Promise((resolve) => {
+          reader.onload = () => resolve((reader.result as string).split(",")[1]);
+          reader.readAsDataURL(file);
+        });
+      } else if (file.type.startsWith("video/")) {
+        // Ambil frame pertama via canvas
+        const video = document.createElement("video");
+        video.src = URL.createObjectURL(file);
+        video.crossOrigin = "anonymous";
+        await new Promise((resolve) => {
+          video.onloadeddata = () => {
+             video.currentTime = 0.5; // grab frame at 0.5s
+          };
+          video.onseeked = resolve;
+        });
+        const canvas = document.createElement("canvas");
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext("2d");
+        ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
+        base64 = canvas.toDataURL("image/jpeg").split(",")[1];
+      }
+
+      if (base64) {
+        const { analyzeMediaContent } = await import("@/app/actions");
+        const result = await analyzeMediaContent(base64);
+        if (result.success) {
+          setContext(result.title);
+          setMovieSynopsis(result.synopsis || "");
+          setAiDetectedLabel(result.title);
+        }
+      }
+    } catch (err) {
+      console.error("AI Scan failed:", err);
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
   const handlePublish = async () => {
     if (!selectedFile) return;
     setError(null);
     setStep("uploading");
     setUploadProgress(0);
+
+    const isDemoMode = typeof window !== "undefined" && localStorage.getItem("nukev_demo_mode") === "true";
+    
+    if (isDemoMode) {
+      let progress = 0;
+      const interval = setInterval(() => {
+        progress += 20;
+        if (progress > 100) progress = 100;
+        setUploadProgress(progress);
+        
+        if (progress === 100) {
+          clearInterval(interval);
+          
+          const newPost = {
+            id: Date.now(),
+            mediaUrl: previewUrl,
+            mediaType: fileType,
+            caption: caption,
+            context: context || null,
+            isMovie: isMovie,
+            movieTitle: isMovie ? (context || movieTitle) : null,
+            movieSynopsis: isMovie ? movieSynopsis : null,
+            createdAt: new Date().toISOString(),
+            likes: [],
+            likesCount: 0,
+            profile: {
+              id: "demo-user",
+              username: "demo-user",
+              fullName: "Demo User",
+              avatarUrl: null,
+              bio: null,
+              followers: []
+            },
+            comments: [],
+            bookmarks: []
+          };
+
+          
+          const localPosts = JSON.parse(localStorage.getItem("nukev_demo_posts") || "[]");
+          localStorage.setItem("nukev_demo_posts", JSON.stringify([newPost, ...localPosts]));
+          
+          setStep("success");
+          setTimeout(() => {
+            handleClose();
+            const event = new CustomEvent("demoNewPost", { detail: newPost });
+            window.dispatchEvent(event);
+            router.push("/");
+          }, 2200);
+
+        }
+      }, 300);
+      return;
+    }
+
     await startUpload([selectedFile]);
   };
+
 
   if (!isOpen) return null;
 
@@ -192,45 +315,91 @@ export default function UploadModal({ isOpen, onClose }: UploadModalProps) {
 
               {/* ── Detail ── */}
               {step === "details" && selectedFile && (
-                <div className="flex gap-6">
-                  <div className="flex-shrink-0 w-[155px]">
-                    <div className="aspect-[9/16] rounded-2xl overflow-hidden bg-black border border-white/8 shadow-xl">
+                <div className="flex gap-7">
+                  <div className="flex-shrink-0 w-[160px]">
+                    <div className="aspect-[9/16] rounded-2xl overflow-hidden bg-black border border-white/8 shadow-2xl relative group">
                       {fileType === "video"
                         ? <video src={previewUrl} className="w-full h-full object-cover" muted autoPlay loop />
                         : <img src={previewUrl} alt="Preview" className="w-full h-full object-cover" />}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
                     </div>
-                    <p className="text-center text-white/25 text-[11px] mt-2 truncate">{selectedFile.name}</p>
+                    <p className="text-center text-white/20 text-[10px] mt-3 font-medium truncate px-2">{selectedFile.name}</p>
                   </div>
-                  <div className="flex-1 flex flex-col gap-4 min-w-0">
-                    {error && (
+
+                  <div className="flex-1 flex flex-col gap-5 min-w-0">
+                    {/* Label Selector */}
+                    <div className="space-y-2">
+                       <label className="block text-white text-[10px] font-black uppercase tracking-[0.2em] ml-1 opacity-30">Pilih Tipe Konten</label>
+                       <div className="flex p-1 bg-white/5 rounded-2xl border border-white/5 shadow-inner">
+                      <button 
+                        onClick={() => { setIsMovie(true); triggerAIScan(selectedFile); }}
+                        className={`flex-1 py-2.5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2
+                          ${isMovie ? "bg-[#FACC15] text-black shadow-lg" : "text-white/40 hover:text-white"}`}
+                      >
+                        <Film size={14} /> Konten Film
+                      </button>
+                      <button 
+                        onClick={() => { setIsMovie(false); setAiDetectedLabel(null); }}
+                        className={`flex-1 py-2.5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2
+                          ${!isMovie ? "bg-white/10 text-white" : "text-white/40 hover:text-white"}`}
+                      >
+                        <Sparkles size={14} /> Lainnya
+                      </button>
+                    </div>
+                  </div>
+
+                  {error && (
                       <div className="flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs">
                         <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />{error}
                       </div>
                     )}
-                    <div>
-                      <label className="block text-white text-sm font-semibold mb-2">Keterangan <span className="text-white/30 font-normal">(opsional)</span></label>
-                      <textarea value={caption} onChange={(e) => setCaption(e.target.value)}
-                        placeholder="Ceritakan momen ini..." maxLength={300} rows={4}
-                        className="w-full bg-white/5 border border-white/10 focus:border-[#FACC15]/50 rounded-xl p-3.5 text-white text-sm placeholder:text-white/20 focus:outline-none transition-all resize-none" />
-                      <p className="text-white/20 text-xs text-right mt-1">{caption.length}/300</p>
+
+                    <div className="space-y-4 overflow-y-auto max-h-[320px] pr-2 custom-scrollbar">
+                      {/* Judul Konten (Context) */}
+                      <div className="space-y-2">
+                        <label className="flex items-center gap-1.5 text-white text-sm font-bold ml-1">
+                          <Film size={13} className="text-[#FACC15]" />
+                          Judul Konten
+                          {isMovie && <span className="text-[#FACC15] text-[10px] font-black uppercase tracking-wider ml-auto bg-[#FACC15]/10 px-2 py-0.5 rounded-md">AI Shield Active</span>}
+                        </label>
+                        <div className="relative group">
+                          <input type="text" value={context} onChange={(e) => setContext(e.target.value)}
+                            placeholder={isMovie ? "Memindai judul..." : "Isi judul konten..."}
+                            className={`w-full bg-white/5 border ${isAnalyzing ? "border-[#FACC15]/50 animate-pulse" : "border-white/10"} focus:border-[#FACC15]/50 rounded-xl px-4 py-3.5 text-white text-base font-bold placeholder:text-white/15 focus:outline-none transition-all shadow-inner`} />
+                          {isAnalyzing && (
+                            <div className="absolute right-4 top-1/2 -translate-y-1/2">
+                              <Loader2 size={18} className="text-[#FACC15] animate-spin" />
+                            </div>
+                          )}
+                        </div>
+                        <AnimatePresence>
+                          {aiDetectedLabel && (
+                            <motion.p initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}
+                              className="text-[#FACC15] text-[11px] font-black italic ml-1 flex items-center gap-1.5">
+                              <Sparkles size={12} fill="currentColor" /> ✨ AI mendeteksi film: {aiDetectedLabel}
+                            </motion.p>
+                          )}
+                        </AnimatePresence>
+                      </div>
+
+                      {/* Deskripsi (Caption) */}
+                      <div className="space-y-2">
+                        <label className="block text-white text-sm font-bold ml-1">Deskripsi <span className="text-white/20 font-normal text-xs">(opsional)</span></label>
+                        <textarea value={caption} onChange={(e) => setCaption(e.target.value)}
+                          placeholder="Berikan sedikit deskripsi atau pendapatmu..." maxLength={300} rows={3}
+                          className="w-full bg-white/5 border border-white/10 focus:border-[#FACC15]/50 rounded-xl p-4 text-white text-sm placeholder:text-white/15 focus:outline-none transition-all resize-none shadow-inner leading-relaxed" />
+                        <p className="text-white/10 text-[9px] font-bold text-right tracking-widest">{caption.length}/300</p>
+                      </div>
                     </div>
-                    <div>
-                      <label className="flex items-center gap-1.5 text-white text-sm font-semibold mb-2">
-                        <Sparkles size={13} className="text-[#FACC15]" />
-                        Konteks Film / Seri
-                        <span className="text-white/30 font-normal text-xs">(AI Spoiler Shield)</span>
-                      </label>
-                      <input type="text" value={context} onChange={(e) => setContext(e.target.value)}
-                        placeholder="Contoh: One Piece, Avengers..."
-                        className="w-full bg-white/5 border border-white/10 focus:border-[#FACC15]/50 rounded-xl px-3.5 py-3 text-white text-sm placeholder:text-white/20 focus:outline-none transition-all" />
-                    </div>
-                    <div className="flex gap-2 mt-auto pt-1">
+
+                    <div className="flex gap-3 mt-auto pt-2">
                       <button onClick={() => { setStep("pick"); setError(null); }}
-                        className="px-4 py-2.5 rounded-xl border border-white/10 text-white/50 hover:text-white hover:border-white/20 text-sm transition-all">
+                        className="px-5 py-3 rounded-xl border border-white/10 text-white/50 hover:text-white hover:bg-white/5 font-black text-xs uppercase tracking-widest transition-all">
                         ← Kembali
                       </button>
                       <button onClick={handlePublish}
-                        className="flex-1 py-2.5 bg-[#FACC15] hover:bg-[#FDE047] text-white font-bold rounded-xl text-sm transition-all shadow-[0_4px_20px_rgba(250,204,21,0.3)]">
+                        disabled={isAnalyzing}
+                        className={`flex-1 py-3 bg-[#FACC15] hover:bg-[#FDE047] text-black font-black rounded-xl text-sm transition-all shadow-[0_10px_30px_rgba(250,204,21,0.3)] flex items-center justify-center gap-2 ${isAnalyzing ? "opacity-50 cursor-wait" : "active:scale-95"}`}>
                         🚀 Publikasikan
                       </button>
                     </div>

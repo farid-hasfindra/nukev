@@ -17,6 +17,7 @@ export const profiles = pgTable("profiles", {
   fullName: text("full_name"),
   avatarUrl: text("avatar_url"),
   bio: text("bio"),
+  onboarded: boolean("onboarded").default(false),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
@@ -28,6 +29,9 @@ export const posts = pgTable("posts", {
   duration: doublePrecision("duration"),
   caption: text("caption"),
   context: text("context"),
+  isMovie: boolean("is_movie").default(false).notNull(),
+  movieTitle: text("movie_title"),
+  movieSynopsis: text("movie_synopsis"),
   likesCount: integer("likes_count").default(0).notNull(), // ← kolom like counter
   createdAt: timestamp("created_at").defaultNow(),
 });
@@ -82,6 +86,15 @@ export const bookmarks = pgTable("bookmarks", {
   uniqueUserPostFolder: unique().on(table.userId, table.postId, table.folderId)
 }));
 
+export const follows = pgTable("follows", {
+  id: serial("id").primaryKey(),
+  followerId: text("follower_id").references(() => profiles.id, { onDelete: "cascade" }).notNull(),
+  followingId: text("following_id").references(() => profiles.id, { onDelete: "cascade" }).notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => ({
+  uniqueFollow: unique().on(table.followerId, table.followingId),
+}));
+
 // ── Relasi ──────────────────────────────────────────────────────────────
 export const profilesRelations = relations(profiles, ({ many }) => ({
   posts: many(posts),
@@ -90,6 +103,8 @@ export const profilesRelations = relations(profiles, ({ many }) => ({
   commentLikes: many(commentLikes),
   folders: many(folders),
   bookmarks: many(bookmarks),
+  followers: many(follows, { relationName: "following" }),
+  following: many(follows, { relationName: "follower" }),
 }));
 
 export const postsRelations = relations(posts, ({ one, many }) => ({
@@ -160,5 +175,18 @@ export const bookmarksRelations = relations(bookmarks, ({ one }) => ({
   folder: one(folders, {
     fields: [bookmarks.folderId],
     references: [folders.id],
+  }),
+}));
+
+export const followsRelations = relations(follows, ({ one }) => ({
+  follower: one(profiles, {
+    fields: [follows.followerId],
+    references: [profiles.id],
+    relationName: "follower"
+  }),
+  following: one(profiles, {
+    fields: [follows.followingId],
+    references: [profiles.id],
+    relationName: "following"
   }),
 }));

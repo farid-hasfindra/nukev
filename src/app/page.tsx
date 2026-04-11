@@ -13,7 +13,11 @@ export default async function Home() {
   const data = await db.query.posts.findMany({
     orderBy: [desc(posts.createdAt)],
     with: {
-      profile: true,
+      profile: {
+        with: {
+          followers: true,
+        }
+      },
       comments: {
         with: {
           likes: true,

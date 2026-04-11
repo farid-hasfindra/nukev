@@ -367,7 +367,11 @@ export default function CommentSidebar({
     setIsValidating(true);
     try {
       // 1. Validasi via AI Backend
-      const validation = await validateCommentSpoiler(post.context || "", commentText);
+      const aiContext = post.isMovie 
+        ? `Judul: ${post.movieTitle}\nSinopsis: ${post.movieSynopsis}` 
+        : (post.context || "");
+        
+      const validation = await validateCommentSpoiler(aiContext, commentText);
       
       // 2. Simpan (ke database atau local demo)
       setIsSubmitting(true);

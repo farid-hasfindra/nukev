@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import {
   Home, Compass, Plus, User, Music2, Heart, MessageCircle,
   Share2, Bookmark, MoreHorizontal, Volume2, VolumeX,
-  ChevronUp, ChevronDown, ChevronRight, Clock, Lock, LogOut, Play
+  ChevronUp, ChevronDown, ChevronRight, Clock, Lock, LogOut, Play, ArrowRight
 } from "lucide-react";
 import { createComment, toggleLike, validateCommentSpoiler, toggleBookmark, setFoldersForBookmark, getFolders } from "@/app/actions";
 import { BookmarkFolderModal, BookmarkFolder } from "./BookmarkFolderModal";
@@ -15,6 +15,9 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import UploadModal from "@/components/UploadModal";
 import CommentSidebar from "@/components/CommentSidebar";
+import OnboardingModal from "@/components/OnboardingModal";
+import FollowButton from "@/components/FollowButton";
+import { getMe } from "@/app/actions";
 import { motion, AnimatePresence } from "framer-motion";
 
 interface Post {
@@ -23,14 +26,19 @@ interface Post {
   mediaType: string | null;
   caption: string | null;
   context: string | null;
+  isMovie: boolean;
+  movieTitle: string | null;
+  movieSynopsis: string | null;
   createdAt: Date | null;
   likes: { userId: string }[];
   likesCount: number;
   profile: {
+    id: string;
     username: string | null;
     fullName: string | null;
     avatarUrl: string | null;
     bio: string | null;
+    followers: { followerId: string }[];
   } | null;
   comments: { id: number }[];
   bookmarks: { folderId: number | null, userId: string }[];
@@ -366,12 +374,12 @@ function PostCard({
                   </div>
               }
             </div>
-            <button
-              onClick={() => onToast("✓ Mengikuti @" + username)}
-              className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-5 h-5 bg-[#FACC15] rounded-full flex items-center justify-center shadow-lg hover:bg-[#FDE047] transition-colors"
-            >
-              <Plus size={12} className="text-white" />
-            </button>
+            {post.profile && currentUserId !== post.profile.id && (
+              <FollowButton 
+                userId={post.profile.id} 
+                isFollowing={post.profile.followers.some(f => f.followerId === currentUserId)} 
+              />
+            )}
           </div>
 
           {/* Like */}
@@ -458,7 +466,20 @@ export default function ClientFeed({ initialPosts, currentUserId, initialFolders
   const [folders, setFolders] = useState<BookmarkFolder[]>(initialFolders);
   const [activeIndex, setActiveIndex] = useState(0);
 
+  // Auto-clear demo mode if a real user session is detected
+  useEffect(() => {
+    if (isLoaded && user && isDemoMode) {
+      localStorage.removeItem("nukev_demo_mode");
+      localStorage.removeItem("nukev_demo_likes");
+      localStorage.removeItem("nukev_demo_folders");
+      localStorage.removeItem("nukev_demo_bookmarks");
+      localStorage.removeItem("nukev_demo_posts");
+      setIsDemoMode(false);
+    }
+  }, [isLoaded, user, isDemoMode]);
+
   // Sync isDemoMode with localStorage
+
   useEffect(() => {
     const demo = localStorage.getItem("nukev_demo_mode") === "true";
     if (demo) {
@@ -467,19 +488,40 @@ export default function ClientFeed({ initialPosts, currentUserId, initialFolders
       const localLikes = JSON.parse(localStorage.getItem("nukev_demo_likes") || "[]");
       const localFolders = JSON.parse(localStorage.getItem("nukev_demo_folders") || "[]");
       const localBookmarks = JSON.parse(localStorage.getItem("nukev_demo_bookmarks") || "[]");
+      const localPosts = JSON.parse(localStorage.getItem("nukev_demo_posts") || "[]");
       
       setFolders(localFolders.length > 0 ? localFolders : initialFolders);
       
+      // Setup initial posts with demo local posts
+      let newPosts = [...localPosts, ...initialPosts];
+
       // Merge likes into posts for demo
       if (localLikes.length > 0) {
-        setPosts(prev => prev.map(p => ({
+        newPosts = newPosts.map(p => ({
           ...p,
-          likes: [...p.likes, ...localLikes.filter((l: any) => l.postId === p.id).map((l: any) => ({ userId: "demo-user" }))],
-          likesCount: p.likesCount + localLikes.filter((l: any) => l.postId === p.id).length
-        })));
+          likes: [...(p.likes || []), ...localLikes.filter((l: any) => l.postId === p.id).map((l: any) => ({ userId: "demo-user" }))],
+          likesCount: (p.likesCount || 0) + localLikes.filter((l: any) => l.postId === p.id).length
+        }));
       }
+      setPosts(newPosts);
     }
   }, []);
+
+  // Listen for new demo posts from UploadModal without reloading (so Blob URLs are preserved)
+  useEffect(() => {
+    const handleLocalDemoPost = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      setPosts(prev => [customEvent.detail, ...prev]);
+      setActiveIndex(0);
+      setActivePostId(customEvent.detail.id);
+      if (feedRef.current) {
+        feedRef.current.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    };
+    window.addEventListener("demoNewPost", handleLocalDemoPost);
+    return () => window.removeEventListener("demoNewPost", handleLocalDemoPost);
+  }, []);
+
 
   // Sync state with props when data changes (e.g., login/logout)
   // This cleans up data residues (likes, bookmarks) after sign out.
@@ -501,6 +543,7 @@ export default function ClientFeed({ initialPosts, currentUserId, initialFolders
     localStorage.removeItem("nukev_demo_likes");
     localStorage.removeItem("nukev_demo_folders");
     localStorage.removeItem("nukev_demo_bookmarks");
+    localStorage.removeItem("nukev_demo_posts");
     window.location.reload();
   };
 
@@ -523,6 +566,21 @@ export default function ClientFeed({ initialPosts, currentUserId, initialFolders
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchParams = useSearchParams();
 
+  // ── Profil & Onboarding ──────────────────────────────────────────────────
+  const [me, setMe] = useState<any>(null);
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+
+  useEffect(() => {
+    if (user && !isDemoMode) {
+      getMe().then(data => {
+        setMe(data);
+        if (data && !data.onboarded) {
+          setIsOnboardingOpen(true);
+        }
+      });
+    }
+  }, [user, isDemoMode]);
+
   // Auto-scroll ke post tertentu jika ada query ?post=ID (navigasi dari halaman Koleksi)
   useEffect(() => {
     const postIdParam = searchParams.get("post");
@@ -543,10 +601,6 @@ export default function ClientFeed({ initialPosts, currentUserId, initialFolders
   const handleUploadClick = () => {
     if (!user && !isDemoMode) {
       router.push("/sign-in");
-      return;
-    }
-    if (isDemoMode) {
-      showToastNotif("Fitur Upload dinonaktifkan di Mode Demo.");
       return;
     }
     setIsUploadOpen(true);
@@ -667,11 +721,12 @@ export default function ClientFeed({ initialPosts, currentUserId, initialFolders
         {/* Logo */}
         <div className="px-3 mb-8 mt-4 flex items-center justify-center select-none">
           <img 
-            src="/logo.png" 
+            src="/nukev-logo.png" 
             alt="NukeV Logo" 
-            className="w-[180px] h-auto object-contain drop-shadow-[0_0_15px_rgba(250,204,21,0.5)] cursor-pointer hover:scale-110 transition-transform -ml-2" 
+            className="w-[200px] h-auto object-contain cursor-pointer hover:scale-[1.05] transition-transform" 
           />
         </div>
+
 
         {/* Nav */}
         <nav className="flex flex-col gap-1">
@@ -700,7 +755,17 @@ export default function ClientFeed({ initialPosts, currentUserId, initialFolders
           <NavItem
             icon={<User size={22} />}
             label="Profil"
-            comingSoon
+            onClick={() => {
+              if (!user && !isDemoMode) {
+                router.push("/sign-in");
+                return;
+              }
+              if (isDemoMode) {
+                showToastNotif("Fitur Profil dinonaktifkan di Mode Demo.");
+                return;
+              }
+              router.push("/profile");
+            }}
           />
         </nav>
 
@@ -709,45 +774,57 @@ export default function ClientFeed({ initialPosts, currentUserId, initialFolders
         {/* Auth */}
         <div className="flex flex-col gap-3 px-1">
           <SignedOut>
-            <p className="text-[#a0a0a0] text-sm leading-relaxed px-2">
-              Masuk untuk menyukai, mengomentari, dan mengikuti kreator favorit.
-            </p>
-            <SignInButton mode="modal">
-              <button className="w-full py-2.5 bg-white/5 border border-white/10 text-white font-bold rounded-xl hover:bg-white/10 transition-all text-sm mb-2">
-                Masuk
-              </button>
-            </SignInButton>
-            <SignUpButton mode="modal">
-              <button className="w-full py-3 bg-[#FACC15] text-black font-black rounded-xl hover:bg-[#FDE047] transition-all text-sm mb-3 shadow-[0_4px_15px_rgba(250,204,21,0.3)]">
-                Daftar
-              </button>
-            </SignUpButton>
-            <button 
-              onClick={handleEnterDemoMode}
-              className="w-full py-2.5 bg-white/5 border border-white/10 text-gray-400 font-bold rounded-xl hover:bg-white/10 hover:text-white transition-all text-xs flex items-center justify-center gap-2"
-            >
-              <Play size={14} /> Coba Demo (Tanpa Login)
-            </button>
+            <div className="bg-white/5 border border-white/10 rounded-[32px] p-5 mb-2 backdrop-blur-md">
+              <p className="text-white/40 text-[11px] font-black leading-relaxed uppercase tracking-widest mb-4">
+                Bergabung dengan Nukev
+              </p>
+              <div className="space-y-3">
+                <SignInButton mode="modal">
+                  <button className="w-full py-3.5 bg-[#FACC15] text-black font-black rounded-2xl hover:bg-[#FDE047] hover:scale-[1.02] active:scale-95 transition-all text-xs uppercase tracking-wider shadow-[0_10px_20px_rgba(250,204,21,0.2)]">
+                    Masuk Sekarang
+                  </button>
+                </SignInButton>
+                <button 
+                  onClick={handleEnterDemoMode}
+                  className="w-full py-3 text-white/30 hover:text-white transition-all text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2"
+                >
+                  <Play size={10} className="fill-current" /> Coba Mode Demo
+                </button>
+              </div>
+            </div>
           </SignedOut>
           <SignedIn>
-            <div className="flex items-center gap-3 p-3 bg-white/5 rounded-2xl border border-white/10">
-              <UserButton 
-                afterSignOutUrl="/" 
-                appearance={{
-                  elements: {
-                    avatarBox: "w-10 h-10 ring-2 ring-[#FACC15]/20"
-                  }
-                }}
-              />
-              <div className="flex flex-col overflow-hidden flex-1">
-                <span className="text-sm font-bold text-white truncate">{user?.fullName || user?.username}</span>
-                <span className="text-[10px] text-gray-500 truncate">@{user?.username}</span>
+            <div className="group relative">
+              <div className="absolute -inset-0.5 bg-gradient-to-r from-[#FACC15]/30 to-transparent rounded-[26px] blur opacity-0 group-hover:opacity-100 transition-opacity" />
+              <div className="relative flex items-center justify-between p-3.5 bg-white/5 border border-white/10 rounded-[28px] hover:bg-white/10 transition-all backdrop-blur-md">
+                <div className="flex items-center gap-4 min-w-0">
+                  <div className="relative flex-shrink-0">
+                    <UserButton 
+                      afterSignOutUrl="/"
+                      appearance={{
+                        elements: {
+                          avatarBox: "w-11 h-11 rounded-2xl border-2 border-[#1A1A1A] hover:scale-105 transition-transform",
+                          userButtonTrigger: "focus:shadow-none",
+                          userButtonPopoverCard: "bg-[#1A1A1A] border border-white/10 shadow-2xl rounded-3xl",
+                        }
+                      }}
+                    />
+                  </div>
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-white font-black text-[11px] truncate tracking-tight">
+                      {user?.fullName || user?.username || "Akun Saya"}
+                    </span>
+                    <span className="text-white/30 text-[10px] font-bold">
+                      @{user?.username || "user"}
+                    </span>
+                  </div>
+                </div>
+                <div className="p-2 text-white/20 hover:text-[#FACC15] transition-colors cursor-pointer mr-1 active:scale-90 flex-shrink-0">
+                  <SignOutButton>
+                    <ArrowRight size={20} />
+                  </SignOutButton>
+                </div>
               </div>
-              <SignOutButton>
-                <button className="flex-shrink-0 p-2 rounded-xl hover:bg-red-500/10 text-gray-500 hover:text-red-400 transition-all group/logout" title="Logout">
-                  <LogOut size={16} className="group-hover/logout:scale-110 transition-transform" />
-                </button>
-              </SignOutButton>
             </div>
             {isDemoMode && (
               <button 
@@ -768,28 +845,8 @@ export default function ClientFeed({ initialPosts, currentUserId, initialFolders
           )}
         </div>
 
-        {/* Scroll nav counter */}
-        <div className="mt-auto">
-          <div className="border-t border-white/5 pt-4 flex items-center justify-center gap-3">
-            <button
-              onClick={() => scrollTo("up")}
-              disabled={activeIndex === 0}
-              className="p-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-25 disabled:cursor-not-allowed transition-all"
-            >
-              <ChevronUp size={18} className="text-white" />
-            </button>
-            <span className="text-white/40 text-xs tabular-nums">
-              {activeIndex + 1} / {posts.length}
-            </span>
-            <button
-              onClick={() => scrollTo("down")}
-              disabled={activeIndex === posts.length - 1}
-              className="p-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-25 disabled:cursor-not-allowed transition-all"
-            >
-              <ChevronDown size={18} className="text-white" />
-            </button>
-          </div>
-        </div>
+        {/* Footer spacer */}
+        <div className="mt-auto" />
       </aside>
 
       {/* ══ MAIN FEED AREA ══════════════════════════════════════════════════ */}
@@ -886,6 +943,14 @@ export default function ClientFeed({ initialPosts, currentUserId, initialFolders
         isDemoMode={isDemoMode}
         onAddDemoFolder={handleAddDemoFolder}
       />
+
+      {user && me && (
+        <OnboardingModal 
+          isOpen={isOnboardingOpen} 
+          onClose={() => setIsOnboardingOpen(false)} 
+          currentUsername={me.username || ""} 
+        />
+      )}
     </div>
   );
 }

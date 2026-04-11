@@ -16,7 +16,8 @@ export default async function Home() {
       profile: true,
       comments: {
         with: {
-          likes: true
+          likes: true,
+          profile: true
         }
       },
       likes: true,

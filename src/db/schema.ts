@@ -40,6 +40,7 @@ export const comments = pgTable("comments", {
   isSpoiler: boolean("is_spoiler").default(false),
   reason: text("reason"),
   likesCount: integer("likes_count").default(0).notNull(), // ← kolom like counter komentar
+  parentId: integer("parent_id").references((): AnyPgColumn => comments.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -110,6 +111,12 @@ export const commentsRelations = relations(comments, ({ one, many }) => ({
     fields: [comments.userId],
     references: [profiles.id],
   }),
+  parent: one(comments, {
+    fields: [comments.parentId],
+    references: [comments.id],
+    relationName: "commentReplies"
+  }),
+  replies: many(comments, { relationName: "commentReplies" }),
   likes: many(commentLikes),
 }));
 

@@ -5,6 +5,7 @@ import { comments, likes, commentLikes, posts, profiles, folders, bookmarks } fr
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { and, eq, sql } from "drizzle-orm";
+import Groq from "groq-sdk";
 
 export async function ensureProfile() {
   const { userId } = auth();
@@ -52,6 +53,7 @@ export async function createComment(data: {
   text: string;
   isSpoiler: boolean;
   reason?: string;
+  parentId?: number;
 }) {
   const userId = await ensureProfile();
   if (!userId) throw new Error("Unauthorized");
@@ -146,6 +148,58 @@ export async function toggleCommentLike(commentId: number) {
   }
 
   revalidatePath("/");
+}
+
+export async function deleteComment(commentId: number) {
+  const userId = await ensureProfile();
+  if (!userId) throw new Error("Unauthorized");
+
+  // Hanya boleh menghapus komentar milik sendiri
+  const comment = await db.query.comments.findFirst({
+    where: and(eq(comments.id, commentId), eq(comments.userId, userId)),
+  });
+
+  if (!comment) throw new Error("Komentar tidak ditemukan atau bukan milik Anda");
+
+  // Hapus likes komentar ini terlebih dahulu (FK constraint)
+  await db.delete(commentLikes).where(eq(commentLikes.commentId, commentId));
+  // Hapus balasan (replies) dari komentar ini juga
+  await db.delete(comments).where(eq(comments.parentId, commentId));
+  // Hapus komentar itu sendiri
+  await db.delete(comments).where(eq(comments.id, commentId));
+
+  revalidatePath("/");
+}
+
+export async function getSpoilerHint(commentText: string, reason: string): Promise<string> {
+  try {
+    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+
+    const completion = await groq.chat.completions.create({
+      model: "llama-3.1-8b-instant",
+      messages: [
+        {
+          role: "system",
+          content: `Kamu adalah asisten yang ahli dalam memberi petunjuk samar tentang isi sebuah komentar spoiler film/serial.
+Tugasmu: Jelaskan isi komentar berikut ini secara SANGAT SAMARAN — jangan sebutkan nama karakter, nama tempat, atau kejadian spesifik secara langsung.
+Gunakan kiasan, metafora, atau deskripsi emosional untuk memberi gambaran umum tanpa membocorkan detail.
+Jawab dalam 1-2 kalimat singkat bahasa Indonesia yang mengalir natural.
+Jangan gunakan kata-kata seperti "spoiler", "komentar", atau "film" secara eksplisit.`,
+        },
+        {
+          role: "user",
+          content: `Komentar: "${commentText}"\nAlasan terdeteksi spoiler: ${reason || "Mengandung informasi sensitif"}\n\nBerikan petunjuk samaran:`
+        }
+      ],
+      temperature: 0.8,
+      max_tokens: 100,
+    });
+
+    return completion.choices[0]?.message?.content?.trim() || "Komentar ini menyimpan sesuatu yang mungkin akan mengubah cara Anda menikmati ceritanya...";
+  } catch (error) {
+    console.error("Groq getSpoilerHint Error:", error);
+    return "Ada sesuatu yang tersembunyi di sini... sesuatu yang mungkin akan mengejutkan Anda.";
+  }
 }
 
 export async function getFolders() {

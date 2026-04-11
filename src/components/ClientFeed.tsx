@@ -577,7 +577,7 @@ export default function ClientFeed({ initialPosts, currentUserId, initialFolders
     setIsSidebarOpen(true);
   };
 
-  const handleAddDemoComment = (postId: number, text: string, isSpoiler: boolean, reason: string) => {
+  const handleAddDemoComment = (postId: number, text: string, isSpoiler: boolean, reason: string, parentId?: number) => {
     setPosts(prev => prev.map(p => {
       if (p.id === postId) {
         const newComment = {
@@ -585,6 +585,7 @@ export default function ClientFeed({ initialPosts, currentUserId, initialFolders
           text,
           isSpoiler,
           reason,
+          parentId,
           createdAt: new Date(),
         };
         return { ...p, comments: [newComment, ...p.comments] };

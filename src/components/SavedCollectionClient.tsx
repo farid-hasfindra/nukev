@@ -29,6 +29,7 @@ type FolderItem = {
   id: number;
   name: string;
   parentId: number | null;
+  userId?: string;
 };
 
 type BookmarkItem = {
@@ -175,12 +176,12 @@ function FolderTreeItem({
     if (confirm("Hapus folder '" + folder.name + "' beserta isinya secara permanen?")) {
       if (isDemoMode) {
         // Recursive delete for demo mode
-        function getRecursiveIds(all: FolderItem[], parentId: number): number[] {
+        const getRecursiveIds = (all: FolderItem[], parentId: number): number[] => {
           const children = all.filter(f => f.parentId === parentId);
           const ids = children.map(c => c.id);
           children.forEach(c => ids.push(...getRecursiveIds(all, c.id)));
           return ids;
-        }
+        };
 
         const idsToDelete = [folder.id, ...getRecursiveIds(folders, folder.id)];
         const updatedFolders = folders.filter(f => !idsToDelete.includes(f.id));

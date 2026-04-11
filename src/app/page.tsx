@@ -25,7 +25,7 @@ export default async function Home() {
     },
   });
 
-  let userFolders = [];
+  let userFolders: any[] = [];
   if (userId) {
     userFolders = await db.query.folders.findMany({
       where: (f, { eq }) => eq(f.userId, userId),

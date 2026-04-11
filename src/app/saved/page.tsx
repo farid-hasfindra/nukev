@@ -10,8 +10,8 @@ export const dynamic = "force-dynamic";
 export default async function SavedPage() {
   const { userId } = auth();
   
-  let userFolders = [];
-  let userBookmarks = [];
+  let userFolders: any[] = [];
+  let userBookmarks: any[] = [];
 
   if (userId) {
     // Ambil semua folder milik user
@@ -39,7 +39,7 @@ export default async function SavedPage() {
 
   return (
     <SavedCollectionClient
-      userId={userId}
+      userId={userId ?? ""}
       folders={userFolders}
       bookmarks={userBookmarks}
     />

@@ -4,6 +4,7 @@ const isPublicRoute = createRouteMatcher([
   '/',
   '/api/uploadthing(.*)',   // semua sub-route Uploadthing
   '/api/comments(.*)',      // route AI validation
+  '/saved(.*)',             // Koleksi (bisa diakses Demo)
   '/sign-in(.*)',
   '/sign-up(.*)',
 ]);

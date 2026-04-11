@@ -6,7 +6,8 @@ import {
   boolean, 
   doublePrecision, 
   integer,
-  unique
+  unique,
+  AnyPgColumn 
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
@@ -38,6 +39,7 @@ export const comments = pgTable("comments", {
   text: text("text").notNull(),
   isSpoiler: boolean("is_spoiler").default(false),
   reason: text("reason"),
+  likesCount: integer("likes_count").default(0).notNull(), // ← kolom like counter komentar
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -51,11 +53,42 @@ export const likes = pgTable("likes", {
   uniqueUserPost: unique().on(table.userId, table.postId),
 }));
 
+export const commentLikes = pgTable("comment_likes", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  commentId: integer("comment_id").references(() => comments.id, { onDelete: "cascade" }).notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => ({
+  uniqueUserComment: unique().on(table.userId, table.commentId),
+}));
+
+export const folders = pgTable("folders", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").references(() => profiles.id, { onDelete: "cascade" }).notNull(),
+  name: text("name").notNull(),
+  parentId: integer("parent_id").references((): AnyPgColumn => folders.id, { onDelete: "cascade" }), 
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const bookmarks = pgTable("bookmarks", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").references(() => profiles.id, { onDelete: "cascade" }).notNull(),
+  postId: integer("post_id").references(() => posts.id, { onDelete: "cascade" }).notNull(),
+  folderId: integer("folder_id").references(() => folders.id, { onDelete: "cascade" }), // null = "Tonton Nanti"
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => ({
+  // Agar pos yang sama tidak masuk dua kali ke folder yang sama persis oleh user yang sama
+  uniqueUserPostFolder: unique().on(table.userId, table.postId, table.folderId)
+}));
+
 // ── Relasi ──────────────────────────────────────────────────────────────
 export const profilesRelations = relations(profiles, ({ many }) => ({
   posts: many(posts),
   comments: many(comments),
   likes: many(likes),
+  commentLikes: many(commentLikes),
+  folders: many(folders),
+  bookmarks: many(bookmarks),
 }));
 
 export const postsRelations = relations(posts, ({ one, many }) => ({
@@ -65,9 +98,10 @@ export const postsRelations = relations(posts, ({ one, many }) => ({
   }),
   comments: many(comments),
   likes: many(likes),
+  bookmarks: many(bookmarks),
 }));
 
-export const commentsRelations = relations(comments, ({ one }) => ({
+export const commentsRelations = relations(comments, ({ one, many }) => ({
   post: one(posts, {
     fields: [comments.postId],
     references: [posts.id],
@@ -76,11 +110,48 @@ export const commentsRelations = relations(comments, ({ one }) => ({
     fields: [comments.userId],
     references: [profiles.id],
   }),
+  likes: many(commentLikes),
 }));
 
 export const likesRelations = relations(likes, ({ one }) => ({
   post: one(posts, {
     fields: [likes.postId],
     references: [posts.id],
+  }),
+}));
+
+export const commentLikesRelations = relations(commentLikes, ({ one }) => ({
+  comment: one(comments, {
+    fields: [commentLikes.commentId],
+    references: [comments.id],
+  }),
+}));
+
+export const foldersRelations = relations(folders, ({ one, many }) => ({
+  user: one(profiles, {
+    fields: [folders.userId],
+    references: [profiles.id],
+  }),
+  parent: one(folders, { // self-referencing relationship
+    fields: [folders.parentId],
+    references: [folders.id],
+    relationName: "parentChild"
+  }),
+  children: many(folders, { relationName: "parentChild" }),
+  bookmarks: many(bookmarks),
+}));
+
+export const bookmarksRelations = relations(bookmarks, ({ one }) => ({
+  post: one(posts, {
+    fields: [bookmarks.postId],
+    references: [posts.id],
+  }),
+  user: one(profiles, {
+    fields: [bookmarks.userId],
+    references: [profiles.id],
+  }),
+  folder: one(folders, {
+    fields: [bookmarks.folderId],
+    references: [folders.id],
   }),
 }));

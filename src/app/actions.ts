@@ -1,7 +1,7 @@
 "use server";
 
 import { db } from "@/db";
-import { comments, likes, posts, profiles } from "@/db/schema";
+import { comments, likes, commentLikes, posts, profiles, folders, bookmarks } from "@/db/schema";
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { and, eq, sql } from "drizzle-orm";
@@ -66,15 +66,22 @@ export async function createComment(data: {
 
 export async function validateCommentSpoiler(context: string, text: string) {
   try {
-    const response = await fetch(`${process.env.AI_BACKEND_URL}/api/comments/validate`, {
+    const response = await fetch(`${process.env.AI_BACKEND_URL}/api/v1/comments/validate-spoiler`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ context, text }),
+      body: JSON.stringify({ 
+        video_context: context, 
+        comment_text: text 
+      }),
     });
 
-    if (!response.ok) throw new Error("Gagal mengambil data dari AI Backend");
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error("AI Backend returned an error:", response.status, errorText);
+      throw new Error(`Gagal mengambil data dari AI Backend (Status ${response.status})`);
+    }
 
     const data = await response.json();
     return {
@@ -99,23 +106,183 @@ export async function toggleLike(postId: number) {
 
   if (existingLike) {
     // Unlike: hapus baris di likes dan kurangi counter di posts
-    await db.transaction(async (tx) => {
-      await tx.delete(likes).where(
-        and(eq(likes.postId, postId), eq(likes.userId, userId))
-      );
-      await tx.update(posts)
-        .set({ likesCount: sql`${posts.likesCount} - 1` })
-        .where(eq(posts.id, postId));
-    });
+    await db.delete(likes).where(
+      and(eq(likes.postId, postId), eq(likes.userId, userId))
+    );
+    await db.update(posts)
+      .set({ likesCount: sql`${posts.likesCount} - 1` })
+      .where(eq(posts.id, postId));
   } else {
     // Like: tambah baris di likes dan tambah counter di posts
-    await db.transaction(async (tx) => {
-      await tx.insert(likes).values({ postId, userId });
-      await tx.update(posts)
-        .set({ likesCount: sql`${posts.likesCount} + 1` })
-        .where(eq(posts.id, postId));
-    });
+    await db.insert(likes).values({ postId, userId });
+    await db.update(posts)
+      .set({ likesCount: sql`${posts.likesCount} + 1` })
+      .where(eq(posts.id, postId));
   }
 
   revalidatePath("/");
+}
+
+export async function toggleCommentLike(commentId: number) {
+  const userId = await ensureProfile();
+  if (!userId) throw new Error("Unauthorized");
+
+  const existingLike = await db.query.commentLikes.findFirst({
+    where: and(eq(commentLikes.commentId, commentId), eq(commentLikes.userId, userId)),
+  });
+
+  if (existingLike) {
+    await db.delete(commentLikes).where(
+      and(eq(commentLikes.commentId, commentId), eq(commentLikes.userId, userId))
+    );
+    await db.update(comments)
+      .set({ likesCount: sql`${comments.likesCount} - 1` })
+      .where(eq(comments.id, commentId));
+  } else {
+    await db.insert(commentLikes).values({ commentId, userId });
+    await db.update(comments)
+      .set({ likesCount: sql`${comments.likesCount} + 1` })
+      .where(eq(comments.id, commentId));
+  }
+
+  revalidatePath("/");
+}
+
+export async function getFolders() {
+  const userId = await ensureProfile();
+  if (!userId) return [];
+  return await db.query.folders.findMany({
+    where: eq(folders.userId, userId),
+    orderBy: (folders, { asc }) => [asc(folders.createdAt)],
+  });
+}
+
+export async function getBookmarksForPost(postId: number) {
+  const userId = await ensureProfile();
+  if (!userId) return [];
+  return await db.query.bookmarks.findMany({
+    where: and(eq(bookmarks.postId, postId), eq(bookmarks.userId, userId)),
+  });
+}
+
+export async function createFolder(name: string, parentId?: number | null) {
+  const userId = await ensureProfile();
+  if (!userId) throw new Error("Unauthorized");
+  
+  const [newFolder] = await db.insert(folders).values({
+    userId,
+    name,
+    parentId: parentId || null
+  }).returning();
+  
+  revalidatePath("/");
+  return newFolder;
+}
+
+export async function toggleBookmark(postId: number) {
+  const userId = await ensureProfile();
+  if (!userId) throw new Error("Unauthorized");
+
+  const existingMarks = await db.query.bookmarks.findMany({
+    where: and(eq(bookmarks.postId, postId), eq(bookmarks.userId, userId)),
+  });
+
+  if (existingMarks.length > 0) {
+    // Unsave dari semua lokasi
+    await db.delete(bookmarks).where(
+      and(eq(bookmarks.postId, postId), eq(bookmarks.userId, userId))
+    );
+  } else {
+    // Default save ke "Tonton Nanti" (folderId null)
+    await db.insert(bookmarks).values({
+      userId,
+      postId,
+      folderId: null
+    });
+  }
+  revalidatePath("/");
+}
+
+export async function setFoldersForBookmark(postId: number, folderIds: (number | null)[]) {
+  const userId = await ensureProfile();
+  if (!userId) throw new Error("Unauthorized");
+
+  await db.delete(bookmarks).where(
+    and(eq(bookmarks.postId, postId), eq(bookmarks.userId, userId))
+  );
+
+  if (folderIds.length > 0) {
+    const values = folderIds.map((fId) => ({
+      userId,
+      postId,
+      folderId: fId
+    }));
+    await db.insert(bookmarks).values(values);
+  }
+  
+  revalidatePath("/");
+}
+
+export async function deleteFolder(folderId: number) {
+  const userId = await ensureProfile();
+  if (!userId) throw new Error("Unauthorized");
+
+  // Hapus semua bookmark yang ada di folder ini
+  await db.delete(bookmarks).where(and(eq(bookmarks.folderId, folderId), eq(bookmarks.userId, userId)));
+  
+  // Hapus folder itu sendiri
+  // Catatan: Jika ada sub-folder, ini mungkin gagal jika ada foreign key constraint tanpa cascade.
+  // Untuk Nukev, kita asumsikan struktur sederhana atau cascade sudah aktif.
+  await db.delete(folders).where(and(eq(folders.id, folderId), eq(folders.userId, userId)));
+
+  revalidatePath("/");
+}
+
+export async function updateFolderName(folderId: number, newName: string) {
+  const userId = await ensureProfile();
+  if (!userId) throw new Error("Unauthorized");
+
+  await db.update(folders)
+    .set({ name: newName })
+    .where(and(eq(folders.id, folderId), eq(folders.userId, userId)));
+
+  revalidatePath("/");
+}
+
+export async function duplicateFolder(folderId: number, includeContent: boolean) {
+  const userId = await ensureProfile();
+  if (!userId) throw new Error("Unauthorized");
+
+  // 1. Ambil folder asli
+  const source = await db.query.folders.findFirst({
+    where: and(eq(folders.id, folderId), eq(folders.userId, userId))
+  });
+  if (!source) throw new Error("Folder not found");
+
+  // 2. Buat folder baru
+  const [newFolder] = await db.insert(folders).values({
+    userId,
+    name: source.name + " (Copy)",
+    parentId: source.parentId
+  }).returning();
+
+  // 3. Jika includeContent, copy semua bookmark-nya
+  if (includeContent) {
+    const sourceMarks = await db.query.bookmarks.findMany({
+      where: and(eq(bookmarks.folderId, folderId), eq(bookmarks.userId, userId))
+    });
+
+    if (sourceMarks.length > 0) {
+      await db.insert(bookmarks).values(
+        sourceMarks.map(m => ({
+          userId,
+          postId: m.postId,
+          folderId: newFolder.id
+        }))
+      );
+    }
+  }
+
+  revalidatePath("/");
+  return newFolder;
 }

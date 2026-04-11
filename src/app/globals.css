@@ -11,8 +11,8 @@
   --border: rgba(255,255,255,0.08);
   --text-primary: #ffffff;
   --text-secondary: #a0a0a0;
-  --accent: #FE2C55;
-  --accent-hover: #ff4d6d;
+  --accent: #FACC15;
+  --accent-hover: #FDE047;
 }
 
 * {
@@ -65,7 +65,7 @@ html, body {
 
 /* Gradient text */
 .gradient-text {
-  background: linear-gradient(135deg, #FE2C55, #9b59b6);
+  background: linear-gradient(135deg, #FACC15, #9b59b6);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;

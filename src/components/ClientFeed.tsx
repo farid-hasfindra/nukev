@@ -4,14 +4,15 @@ import { useState, useRef, useEffect } from "react";
 import {
   Home, Compass, Plus, User, Music2, Heart, MessageCircle,
   Share2, Bookmark, MoreHorizontal, Volume2, VolumeX,
-  ChevronUp, ChevronDown, Clock, Lock, LogOut
+  ChevronUp, ChevronDown, ChevronRight, Clock, Lock, LogOut, Play
 } from "lucide-react";
-import { createComment, toggleLike, validateCommentSpoiler } from "@/app/actions";
+import { createComment, toggleLike, validateCommentSpoiler, toggleBookmark, setFoldersForBookmark, getFolders } from "@/app/actions";
+import { BookmarkFolderModal, BookmarkFolder } from "./BookmarkFolderModal";
 import {
   UserButton, SignedIn, SignedOut, SignInButton, SignUpButton,
   useUser, useAuth, SignOutButton
 } from "@clerk/nextjs";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import UploadModal from "@/components/UploadModal";
 import CommentSidebar from "@/components/CommentSidebar";
 import { motion, AnimatePresence } from "framer-motion";
@@ -32,11 +33,13 @@ interface Post {
     bio: string | null;
   } | null;
   comments: { id: number }[];
+  bookmarks: { folderId: number | null, userId: string }[];
 }
 
 interface ClientFeedProps {
   initialPosts: Post[];
   currentUserId: string | null;
+  initialFolders: BookmarkFolder[];
 }
 
 // ── Toast Notification ────────────────────────────────────────────────────────
@@ -109,7 +112,7 @@ function ActionBtn({
       className="flex flex-col items-center gap-1.5"
     >
       <div className={`w-12 h-12 rounded-full flex items-center justify-center transition-all
-        ${active ? "bg-[#FE2C55]/20" : "bg-white/10 hover:bg-white/20"}`}
+        ${active ? "bg-[#FACC15]/20" : "bg-white/10 hover:bg-white/20"}`}
       >
         <span className={`transition-all ${active ? activeColor : "text-white"}`}>
           {icon}
@@ -122,22 +125,37 @@ function ActionBtn({
 
 // ── Video Post Card ──────────────────────────────────────────────────────────
 function PostCard({
-  post, isActive, onOpenComment, onToast, currentUserId
+  post, isActive, onOpenComment, onToast, currentUserId,
+  onOpenFolderModal, onToggleBookmark, isDemoMode = false
 }: {
   post: Post;
   isActive: boolean;
   onOpenComment: (post: Post) => void;
   onToast: (msg: string) => void;
   currentUserId: string | null;
+  onOpenFolderModal: (postId: number) => void;
+  onToggleBookmark: (postId: number, nowSaved: boolean) => void;
+  isDemoMode?: boolean;
 }) {
+  const router = useRouter();
   const videoRef = useRef<HTMLVideoElement>(null);
   
-  // Real Liked status: check if current user id is in the likes array
   const isInitiallyLiked = post.likes?.some(l => l.userId === currentUserId) ?? false;
+  const isInitiallySaved = post.bookmarks?.some(b => b.userId === currentUserId) ?? false;
   
   const [liked, setLiked] = useState(isInitiallyLiked);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState(isInitiallySaved);
+  const [showSaveTooltip, setShowSaveTooltip] = useState(false);
+  const hideTooltipTimer = useRef<NodeJS.Timeout | null>(null);
+
   const [likeCount, setLikeCount] = useState(post.likesCount);
+
+  // Sync state with props (crucial for login/logout and prop updates)
+  useEffect(() => {
+    setLiked(post.likes?.some(l => l.userId === currentUserId) ?? false);
+    setSaved(post.bookmarks?.some(b => b.userId === currentUserId) ?? false);
+    setLikeCount(post.likesCount);
+  }, [post.id, currentUserId, post.likes, post.bookmarks, post.likesCount]);
   const [muted, setMuted] = useState(true);
   const [showHeart, setShowHeart] = useState(false);
 
@@ -150,8 +168,8 @@ function PostCard({
   }, [isActive]);
 
   const handleLike = async () => {
-    if (!currentUserId) {
-      window.location.href = "/sign-in";
+    if (!currentUserId && !isDemoMode) {
+      router.push("/sign-in");
       return;
     }
     
@@ -160,6 +178,18 @@ function PostCard({
     setLiked(!liked);
     setLikeCount((c) => (liked ? c - 1 : c + 1));
     
+    if (isDemoMode) {
+      // Mock like in localStorage
+      const localLikes = JSON.parse(localStorage.getItem("nukev_demo_likes") || "[]");
+      if (!liked) {
+        localStorage.setItem("nukev_demo_likes", JSON.stringify([...localLikes, { postId: post.id }]));
+      } else {
+        localStorage.setItem("nukev_demo_likes", JSON.stringify(localLikes.filter((l: any) => l.postId !== post.id)));
+      }
+      setTimeout(() => setShowHeart(false), 900);
+      return;
+    }
+
     try {
       await toggleLike(post.id);
     } catch (err) {
@@ -173,8 +203,26 @@ function PostCard({
   };
 
   const handleSave = () => {
-    setSaved(!saved);
-    onToast(saved ? "Dihapus dari simpanan" : "✓ Disimpan ke koleksimu");
+    if (!currentUserId && !isDemoMode) {
+      router.push("/sign-in");
+      return;
+    }
+
+    const unSave = saved;
+    setSaved(!unSave);
+    
+    if (!unSave) { // Just saved
+      setShowSaveTooltip(true);
+      if (hideTooltipTimer.current) clearTimeout(hideTooltipTimer.current);
+      hideTooltipTimer.current = setTimeout(() => {
+        setShowSaveTooltip(false);
+      }, 4000);
+    } else {
+      setShowSaveTooltip(false);
+      onToast("Dihapus dari simpanan");
+    }
+
+    onToggleBookmark(post.id, !unSave);
   };
 
   const handleShare = async () => {
@@ -283,7 +331,7 @@ function PostCard({
           {/* Bottom Info */}
           <div className="absolute bottom-0 left-0 right-0 p-5 z-20">
             <div className="flex items-center gap-3 mb-3">
-              <div className="w-9 h-9 rounded-full overflow-hidden border-2 border-white/30 flex-shrink-0 bg-gradient-to-br from-[#FE2C55] to-purple-600">
+              <div className="w-9 h-9 rounded-full overflow-hidden border-2 border-white/30 flex-shrink-0 bg-gradient-to-br from-[#FACC15] to-purple-600">
                 {avatar
                   ? <img src={avatar} alt={username} className="w-full h-full object-cover" />
                   : <div className="w-full h-full flex items-center justify-center text-white font-bold text-sm">
@@ -310,7 +358,7 @@ function PostCard({
         <div className="flex flex-col items-center gap-4 flex-shrink-0">
           {/* Creator avatar with follow */}
           <div className="relative mb-2">
-            <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-white/20 bg-gradient-to-br from-[#FE2C55] to-purple-600">
+            <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-white/20 bg-gradient-to-br from-[#FACC15] to-purple-600">
               {avatar
                 ? <img src={avatar} alt={username} className="w-full h-full object-cover" />
                 : <div className="w-full h-full flex items-center justify-center text-white font-bold">
@@ -320,7 +368,7 @@ function PostCard({
             </div>
             <button
               onClick={() => onToast("✓ Mengikuti @" + username)}
-              className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-5 h-5 bg-[#FE2C55] rounded-full flex items-center justify-center shadow-lg hover:bg-[#ff4d6d] transition-colors"
+              className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-5 h-5 bg-[#FACC15] rounded-full flex items-center justify-center shadow-lg hover:bg-[#FDE047] transition-colors"
             >
               <Plus size={12} className="text-white" />
             </button>
@@ -328,10 +376,10 @@ function PostCard({
 
           {/* Like */}
           <ActionBtn
-            icon={<Heart size={26} className={liked ? "fill-[#FE2C55] text-[#FE2C55]" : ""} />}
+            icon={<Heart size={26} className={liked ? "fill-[#FACC15] text-[#FACC15]" : ""} />}
             label={formatCount(likeCount)}
             active={liked}
-            activeColor="text-[#FE2C55]"
+            activeColor="text-[#FACC15]"
             onClick={handleLike}
           />
 
@@ -343,13 +391,33 @@ function PostCard({
           />
 
           {/* Save / Bookmark */}
-          <ActionBtn
-            icon={<Bookmark size={26} className={saved ? "fill-yellow-400 text-yellow-400" : ""} />}
-            label={saved ? "Tersimpan" : "Simpan"}
-            active={saved}
-            activeColor="text-yellow-400"
-            onClick={handleSave}
-          />
+          <div className="relative">
+            <ActionBtn
+              icon={<Bookmark size={26} className={saved ? "fill-yellow-400 text-yellow-400" : ""} />}
+              label={saved ? "Tersimpan" : "Simpan"}
+              active={saved}
+              activeColor="text-yellow-400"
+              onClick={handleSave}
+            />
+            {/* Tooltip Simpan Dimana */}
+            <AnimatePresence>
+              {showSaveTooltip && (
+                <motion.div
+                  initial={{ opacity: 0, x: -10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  className="absolute right-full top-1/2 -translate-y-1/2 mr-3 whitespace-nowrap bg-[#121212] border border-white/20 text-white px-3 py-2 rounded-xl shadow-[0_0_20px_rgba(0,0,0,0.8)] cursor-pointer hover:bg-[#2a2a2a] hover:scale-105 transition-all z-50 flex flex-col gap-1"
+                  onClick={() => {
+                    setShowSaveTooltip(false);
+                    onOpenFolderModal(post.id);
+                  }}
+                >
+                  <span className="text-[11px] text-gray-400 font-medium">Disimpan ke Tonton Nanti</span>
+                  <span className="text-sm font-black flex items-center gap-1 text-[#FACC15]">Simpan dimana? <ChevronRight size={14} className="mt-0.5" /></span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
 
           {/* Share */}
           <ActionBtn
@@ -368,7 +436,7 @@ function PostCard({
 
           {/* Music disc */}
           <div
-            className="w-10 h-10 rounded-full border-2 border-white/30 overflow-hidden bg-gradient-to-br from-[#FE2C55] to-purple-600 flex items-center justify-center shadow-lg mt-1"
+            className="w-10 h-10 rounded-full border-2 border-white/30 overflow-hidden bg-gradient-to-br from-[#FACC15] to-purple-600 flex items-center justify-center shadow-lg mt-1"
             style={{ animation: "spin 8s linear infinite" }}
           >
             <Music2 size={16} className="text-white" />
@@ -380,28 +448,111 @@ function PostCard({
 }
 
 // ── MAIN ClientFeed ──────────────────────────────────────────────────────────
-export default function ClientFeed({ initialPosts, currentUserId }: ClientFeedProps) {
+export default function ClientFeed({ initialPosts, currentUserId, initialFolders }: ClientFeedProps) {
   const { user, isLoaded } = useUser();
   const router = useRouter();
+  
+  // ── Demo State ───────────────────────────────────────────────────────────
+  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [posts, setPosts] = useState<Post[]>(initialPosts);
+  const [folders, setFolders] = useState<BookmarkFolder[]>(initialFolders);
   const [activeIndex, setActiveIndex] = useState(0);
+
+  // Sync isDemoMode with localStorage
+  useEffect(() => {
+    const demo = localStorage.getItem("nukev_demo_mode") === "true";
+    if (demo) {
+      setIsDemoMode(true);
+      // Load local changes if any
+      const localLikes = JSON.parse(localStorage.getItem("nukev_demo_likes") || "[]");
+      const localFolders = JSON.parse(localStorage.getItem("nukev_demo_folders") || "[]");
+      const localBookmarks = JSON.parse(localStorage.getItem("nukev_demo_bookmarks") || "[]");
+      
+      setFolders(localFolders.length > 0 ? localFolders : initialFolders);
+      
+      // Merge likes into posts for demo
+      if (localLikes.length > 0) {
+        setPosts(prev => prev.map(p => ({
+          ...p,
+          likes: [...p.likes, ...localLikes.filter((l: any) => l.postId === p.id).map((l: any) => ({ userId: "demo-user" }))],
+          likesCount: p.likesCount + localLikes.filter((l: any) => l.postId === p.id).length
+        })));
+      }
+    }
+  }, []);
+
+  // Sync state with props when data changes (e.g., login/logout)
+  // This cleans up data residues (likes, bookmarks) after sign out.
+  useEffect(() => {
+    if (!isDemoMode) {
+      setPosts(initialPosts);
+      setFolders(initialFolders);
+    }
+  }, [initialPosts, initialFolders, currentUserId, isDemoMode]);
+
+  const handleEnterDemoMode = () => {
+    localStorage.setItem("nukev_demo_mode", "true");
+    setIsDemoMode(true);
+    showToastNotif("Mode Demo Aktif! Selamat mencoba.");
+  };
+
+  const clearDemoMode = () => {
+    localStorage.removeItem("nukev_demo_mode");
+    localStorage.removeItem("nukev_demo_likes");
+    localStorage.removeItem("nukev_demo_folders");
+    localStorage.removeItem("nukev_demo_bookmarks");
+    window.location.reload();
+  };
+
+  
+  // Modal states
+  const [activeFolderModalPostId, setActiveFolderModalPostId] = useState<number | null>(null);
+  
+  const refreshFolders = async () => {
+    const newFolders = await getFolders();
+    setFolders(newFolders);
+  };
+
+  const [activePostId, setActivePostId] = useState<number | null>(initialPosts[0]?.id || null);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [activePost, setActivePost] = useState<Post | null>(null);
+  const [activeCommentPostId, setActiveCommentPostId] = useState<number | null>(null);
   const [toast, setToast] = useState("");
   const [showToast, setShowToast] = useState(false);
   const feedRef = useRef<HTMLDivElement>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchParams = useSearchParams();
 
-  // Guard: jika belum login → redirect ke /sign-in
+  // Auto-scroll ke post tertentu jika ada query ?post=ID (navigasi dari halaman Koleksi)
+  useEffect(() => {
+    const postIdParam = searchParams.get("post");
+    if (!postIdParam || !feedRef.current) return;
+    const targetPostId = parseInt(postIdParam, 10);
+    const targetIndex = posts.findIndex(p => p.id === targetPostId);
+    if (targetIndex >= 0) {
+      // Tunggu sebentar agar feed selesai render
+      setTimeout(() => {
+        feedRef.current?.scrollTo({ top: targetIndex * window.innerHeight, behavior: "smooth" });
+        setActiveIndex(targetIndex);
+        setActivePostId(posts[targetIndex]?.id ?? null);
+      }, 300);
+    }
+  }, [searchParams]);
+
+  // Guard: jika belum login → redirect ke /sign-in (Bypass jika Demo)
   const handleUploadClick = () => {
-    if (!user) {
+    if (!user && !isDemoMode) {
       router.push("/sign-in");
+      return;
+    }
+    if (isDemoMode) {
+      showToastNotif("Fitur Upload dinonaktifkan di Mode Demo.");
       return;
     }
     setIsUploadOpen(true);
   };
 
-  const showToastMsg = (msg: string) => {
+  const showToastNotif = (msg: string) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast(msg);
     setShowToast(true);
@@ -422,20 +573,79 @@ export default function ClientFeed({ initialPosts, currentUserId }: ClientFeedPr
   };
 
   const openComment = (post: Post) => {
-    setActivePost(post);
+    setActiveCommentPostId(post.id);
     setIsSidebarOpen(true);
   };
 
+  const handleAddDemoComment = (postId: number, text: string, isSpoiler: boolean, reason: string) => {
+    setPosts(prev => prev.map(p => {
+      if (p.id === postId) {
+        const newComment = {
+          id: Math.random(),
+          text,
+          isSpoiler,
+          reason,
+          createdAt: new Date(),
+        };
+        return { ...p, comments: [newComment, ...p.comments] };
+      }
+      return p;
+    }));
+  };
+
+  const handleAddDemoFolder = (name: string, parentId: number | null) => {
+    const newFolder = {
+      id: Math.floor(Math.random() * 1000000),
+      name,
+      parentId,
+      createdAt: new Date().toISOString()
+    };
+    const updatedFolders = [...folders, newFolder];
+    setFolders(updatedFolders);
+    localStorage.setItem("nukev_demo_folders", JSON.stringify(updatedFolders));
+    showToastNotif(`Folder "${name}" berhasil dibuat!`);
+  };
+
+  const handleSaveDemoSelections = async (postId: number, folderIds: (number | null)[]) => {
+    // bookmarks in Demo: [{ postId, folderId, userId: 'demo' }]
+    const localBookmarks = JSON.parse(localStorage.getItem("nukev_demo_bookmarks") || "[]");
+    
+    // Filter out old bookmarks for this post
+    const otherBookmarks = localBookmarks.filter((b: any) => b.postId !== postId);
+    
+    // Add new ones
+    const newBookmarks = folderIds.map(fId => ({
+      postId,
+      folderId: fId,
+      userId: "demo-user"
+    }));
+    
+    const updatedAllBookmarks = [...otherBookmarks, ...newBookmarks];
+    localStorage.setItem("nukev_demo_bookmarks", JSON.stringify(updatedAllBookmarks));
+    
+    // Update local state for immediate feedback
+    setPosts(prev => prev.map(p => {
+      if (p.id === postId) {
+        return { ...p, bookmarks: newBookmarks };
+      }
+      return p;
+    }));
+    
+    showToastNotif("Berhasil disimpan!");
+  };
+  
+  const derivedActivePost = posts.find(p => p.id === activeCommentPostId) || null;
+
 
   // Konten untuk area feed (bisa kosong atau ada postingan)
-  const feedContent = initialPosts.length === 0 ? (
+  const feedContent = posts.length === 0 ? (
     <div className="h-full flex flex-col items-center justify-center gap-8 px-6">
       {/* Animated empty illustration */}
       <div className="relative">
         <div className="w-28 h-28 rounded-full bg-white/4 border border-white/8 flex items-center justify-center text-5xl animate-[float_4s_ease-in-out_infinite]">
           📭
         </div>
-        <div className="absolute -top-1 -right-1 w-8 h-8 bg-[#FE2C55] rounded-full flex items-center justify-center shadow-lg shadow-[#FE2C55]/30">
+        <div className="absolute -top-1 -right-1 w-8 h-8 bg-[#FACC15] rounded-full flex items-center justify-center shadow-lg shadow-[#FACC15]/30">
           <span className="text-white text-xs font-bold">0</span>
         </div>
       </div>
@@ -443,30 +653,7 @@ export default function ClientFeed({ initialPosts, currentUserId }: ClientFeedPr
       <div className="text-center max-w-sm">
         <h2 className="text-2xl font-bold text-white mb-3">Feed masih kosong</h2>
         <p className="text-[#a0a0a0] text-sm leading-relaxed">
-          Belum ada konten yang diunggah. Jadilah kreator pertama di <span className="text-[#FE2C55] font-semibold">NukeV</span>!
         </p>
-      </div>
-
-      <button
-        onClick={handleUploadClick}
-        className="flex items-center gap-2 px-8 py-3.5 bg-[#FE2C55] hover:bg-[#ff4d6d] text-white font-bold rounded-2xl transition-all shadow-[0_8px_30px_rgba(254,44,85,0.35)] hover:shadow-[0_8px_40px_rgba(254,44,85,0.5)] hover:-translate-y-0.5"
-      >
-        <Plus size={20} />
-        Unggah Konten Pertama
-      </button>
-
-      {/* Tips */}
-      <div className="grid grid-cols-3 gap-3 w-full max-w-md mt-2">
-        {[
-          { icon: "📸", label: "Upload Foto" },
-          { icon: "🎬", label: "Upload Video" },
-          { icon: "💬", label: "Komentari" },
-        ].map((item) => (
-          <div key={item.label} className="flex flex-col items-center gap-2 p-4 bg-white/4 rounded-2xl border border-white/6 text-center">
-            <span className="text-2xl">{item.icon}</span>
-            <span className="text-white/50 text-xs font-medium">{item.label}</span>
-          </div>
-        ))}
       </div>
     </div>
   ) : null;
@@ -477,16 +664,17 @@ export default function ClientFeed({ initialPosts, currentUserId }: ClientFeedPr
       {/* ══ LEFT SIDEBAR ═══════════════════════════════════════════════════ */}
       <aside className="w-[240px] flex-shrink-0 h-full flex flex-col py-6 px-4 border-r border-white/5 bg-[#121212]">
         {/* Logo */}
-        <div className="px-3 mb-8">
-          <h1 className="text-2xl font-black tracking-tight">
-            <span className="text-[#FE2C55]">Nuke</span>
-            <span className="text-white">V</span>
-          </h1>
+        <div className="px-3 mb-8 mt-4 flex items-center justify-center select-none">
+          <img 
+            src="/logo.png" 
+            alt="NukeV Logo" 
+            className="w-[180px] h-auto object-contain drop-shadow-[0_0_15px_rgba(250,204,21,0.5)] cursor-pointer hover:scale-110 transition-transform -ml-2" 
+          />
         </div>
 
         {/* Nav */}
         <nav className="flex flex-col gap-1">
-          <NavItem icon={<Home size={22} />} label="Beranda" active />
+          <NavItem icon={<Home size={22} />} label="Beranda" active onClick={() => router.push("/")} />
           <NavItem
             icon={<Compass size={22} />}
             label="Explore"
@@ -496,6 +684,17 @@ export default function ClientFeed({ initialPosts, currentUserId }: ClientFeedPr
             icon={<Plus size={22} />}
             label="Upload"
             onClick={handleUploadClick}
+          />
+          <NavItem
+            icon={<Bookmark size={22} />}
+            label="Koleksi"
+            onClick={() => {
+              if (!user && !isDemoMode) {
+                router.push("/sign-in");
+                return;
+              }
+              router.push("/saved");
+            }}
           />
           <NavItem
             icon={<User size={22} />}
@@ -513,38 +712,59 @@ export default function ClientFeed({ initialPosts, currentUserId }: ClientFeedPr
               Masuk untuk menyukai, mengomentari, dan mengikuti kreator favorit.
             </p>
             <SignInButton mode="modal">
-              <button className="w-full py-2.5 border border-[#FE2C55] text-[#FE2C55] font-bold rounded-xl hover:bg-[#FE2C55]/10 transition-all text-sm">
+              <button className="w-full py-2.5 bg-white/5 border border-white/10 text-white font-bold rounded-xl hover:bg-white/10 transition-all text-sm mb-2">
                 Masuk
               </button>
             </SignInButton>
             <SignUpButton mode="modal">
-              <button className="w-full py-2.5 bg-[#FE2C55] hover:bg-[#ff4d6d] text-white font-bold rounded-xl transition-all text-sm">
+              <button className="w-full py-3 bg-[#FACC15] text-black font-black rounded-xl hover:bg-[#FDE047] transition-all text-sm mb-3 shadow-[0_4px_15px_rgba(250,204,21,0.3)]">
                 Daftar
               </button>
             </SignUpButton>
+            <button 
+              onClick={handleEnterDemoMode}
+              className="w-full py-2.5 bg-white/5 border border-white/10 text-gray-400 font-bold rounded-xl hover:bg-white/10 hover:text-white transition-all text-xs flex items-center justify-center gap-2"
+            >
+              <Play size={14} /> Coba Demo (Tanpa Login)
+            </button>
           </SignedOut>
           <SignedIn>
-            {/* Info Akun */}
-            <div className="flex items-center gap-3 px-2 py-1">
-              <UserButton appearance={{ elements: { userButtonAvatarBox: "w-9 h-9 flex-shrink-0" } }} />
-              <div className="min-w-0 flex-1">
-                <p className="text-white font-semibold text-sm truncate">
-                  {user?.username ?? user?.firstName ?? "Pengguna"}
-                </p>
-                <p className="text-[#a0a0a0] text-xs truncate">
-                  {user?.emailAddresses[0]?.emailAddress}
-                </p>
+            <div className="flex items-center gap-3 p-3 bg-white/5 rounded-2xl border border-white/10">
+              <UserButton 
+                afterSignOutUrl="/" 
+                appearance={{
+                  elements: {
+                    avatarBox: "w-10 h-10 ring-2 ring-[#FACC15]/20"
+                  }
+                }}
+              />
+              <div className="flex flex-col overflow-hidden flex-1">
+                <span className="text-sm font-bold text-white truncate">{user?.fullName || user?.username}</span>
+                <span className="text-[10px] text-gray-500 truncate">@{user?.username}</span>
               </div>
+              <SignOutButton>
+                <button className="flex-shrink-0 p-2 rounded-xl hover:bg-red-500/10 text-gray-500 hover:text-red-400 transition-all group/logout" title="Logout">
+                  <LogOut size={16} className="group-hover/logout:scale-110 transition-transform" />
+                </button>
+              </SignOutButton>
             </div>
-
-            {/* Tombol Keluar */}
-            <SignOutButton redirectUrl="/">
-              <button className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl text-left transition-all text-red-400 hover:text-red-300 hover:bg-red-500/10 font-medium text-sm group mt-1">
-                <LogOut size={18} className="flex-shrink-0 group-hover:translate-x-0.5 transition-transform" />
-                <span>Keluar</span>
+            {isDemoMode && (
+              <button 
+                onClick={clearDemoMode}
+                className="w-full mt-3 py-2 text-xs text-red-400 hover:text-red-300 font-medium transition-colors"
+              >
+                Keluar Mode Demo
               </button>
-            </SignOutButton>
+            )}
           </SignedIn>
+          {isDemoMode && !user && (
+            <button 
+              onClick={clearDemoMode}
+              className="w-full mt-1 py-2 text-[11px] text-red-400 hover:text-red-300 font-medium transition-colors flex items-center justify-center gap-1"
+            >
+              <LogOut size={12} /> Keluar Mode Demo
+            </button>
+          )}
         </div>
 
         {/* Scroll nav counter */}
@@ -558,11 +778,11 @@ export default function ClientFeed({ initialPosts, currentUserId }: ClientFeedPr
               <ChevronUp size={18} className="text-white" />
             </button>
             <span className="text-white/40 text-xs tabular-nums">
-              {activeIndex + 1} / {initialPosts.length}
+              {activeIndex + 1} / {posts.length}
             </span>
             <button
               onClick={() => scrollTo("down")}
-              disabled={activeIndex === initialPosts.length - 1}
+              disabled={activeIndex === posts.length - 1}
               className="p-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-25 disabled:cursor-not-allowed transition-all"
             >
               <ChevronDown size={18} className="text-white" />
@@ -571,42 +791,100 @@ export default function ClientFeed({ initialPosts, currentUserId }: ClientFeedPr
         </div>
       </aside>
 
-      {/* ══ CENTER FEED ════════════════════════════════════════════════════ */}
-      <main
-        ref={feedRef}
-        onScroll={handleScroll}
-        className="flex-1 h-full overflow-y-scroll snap-y snap-mandatory no-scrollbar"
-      >
-        {feedContent}
-        {initialPosts.map((post, i) => (
-          <PostCard
-            key={post.id}
-            post={post}
-            isActive={i === activeIndex}
-            onOpenComment={openComment}
-            onToast={showToastMsg}
-            currentUserId={currentUserId}
-          />
-        ))}
+      {/* ══ MAIN FEED AREA ══════════════════════════════════════════════════ */}
+      <main className="flex-1 h-full relative border-r border-white/5">
+        
+        {/* Feed Content */}
+
+        <div
+          ref={feedRef}
+          onScroll={handleScroll}
+          className="h-full overflow-y-scroll snap-y snap-mandatory hide-scrollbar"
+        >
+          {feedContent}
+          {posts.map((post, i) => (
+            <PostCard
+              key={post.id}
+              post={post}
+              isActive={i === activeIndex}
+              onOpenComment={openComment}
+              onToast={showToastNotif}
+              currentUserId={currentUserId}
+              onOpenFolderModal={setActiveFolderModalPostId}
+              onToggleBookmark={function(postId, nowSaved) {
+                setPosts(function(prev) {
+                  return prev.map(function(p) {
+                    if (p.id === postId) {
+                      const newBookmarks = nowSaved 
+                        ? [...p.bookmarks, { folderId: null, userId: currentUserId || "demo-user" }]
+                        : p.bookmarks.filter(b => b.userId !== (currentUserId || "demo-user"));
+                      return { ...p, bookmarks: newBookmarks };
+                    }
+                    return p;
+                  });
+                });
+              }}
+              isDemoMode={isDemoMode}
+            />
+          ))}
+        </div>
       </main>
 
-      {/* Upload FAB */}
-      <motion.button
-        whileHover={{ scale: 1.05 }}
-        whileTap={{ scale: 0.95 }}
-        onClick={handleUploadClick}
-        className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-5 py-3 bg-[#FE2C55] hover:bg-[#ff4d6d] text-white font-bold rounded-2xl shadow-[0_8px_30px_rgba(254,44,85,0.4)] transition-all"
-      >
-        {user ? <Plus size={20} /> : <Lock size={18} />}
-        <span className="text-sm">{user ? "Upload" : "Login dulu"}</span>
-      </motion.button>
+      {/* Demo Status Control (Bottom Right) */}
+      <div className="fixed bottom-6 right-6 z-50">
+        {isDemoMode && (
+          <motion.div
+            initial={{ y: 20, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            className="bg-[#FACC15] px-4 py-2.5 rounded-2xl flex items-center gap-3 shadow-[0_8px_32px_rgba(250,204,21,0.4)] border border-white/20"
+          >
+            <div className="flex items-center gap-2 text-black font-black text-[11px] tracking-widest uppercase">
+              <div className="w-2 h-2 bg-black rounded-full animate-pulse" />
+              Demo Mode
+            </div>
+            <div className="w-[1px] h-4 bg-black/20" />
+            <button 
+              onClick={clearDemoMode}
+              className="text-black text-[11px] font-bold hover:underline transition-all uppercase"
+            >
+              Exit
+            </button>
+          </motion.div>
+        )}
+      </div>
 
       {/* Toast Notification */}
       <Toast message={toast} show={showToast} />
 
       {/* Modals */}
       <UploadModal isOpen={isUploadOpen} onClose={() => setIsUploadOpen(false)} />
-      <CommentSidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} post={activePost} />
+      
+      <CommentSidebar
+        isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
+        post={derivedActivePost}
+        isDemoMode={isDemoMode}
+        onAddDemoComment={handleAddDemoComment}
+        currentUserId={currentUserId}
+      />
+
+      <BookmarkFolderModal
+        isOpen={activeFolderModalPostId !== null}
+        onClose={() => setActiveFolderModalPostId(null)}
+        folders={folders}
+        selectedFolderIds={activeFolderModalPostId ? (posts.find(p => p.id === activeFolderModalPostId)?.bookmarks.filter(b => b.userId === (currentUserId || "demo-user")).map(b => b.folderId) || []) : []}
+        onSaveSelections={async (selectionIds) => {
+          if (isDemoMode) {
+            await handleSaveDemoSelections(activeFolderModalPostId!, selectionIds);
+          } else {
+            await setFoldersForBookmark(activeFolderModalPostId!, selectionIds);
+          }
+          await refreshFolders();
+        }}
+        refreshFolders={refreshFolders}
+        isDemoMode={isDemoMode}
+        onAddDemoFolder={handleAddDemoFolder}
+      />
     </div>
   );
 }

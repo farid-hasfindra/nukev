@@ -14,10 +14,23 @@ export default async function Home() {
     orderBy: [desc(posts.createdAt)],
     with: {
       profile: true,
-      comments: true,
-      likes: true, // Ambil semua like untuk cek status like di client (untuk feed kecil aman)
+      comments: {
+        with: {
+          likes: true
+        }
+      },
+      likes: true,
+      bookmarks: true,
     },
   });
 
-  return <ClientFeed initialPosts={data} currentUserId={userId} />;
+  let userFolders = [];
+  if (userId) {
+    userFolders = await db.query.folders.findMany({
+      where: (f, { eq }) => eq(f.userId, userId),
+      orderBy: (f, { asc }) => [asc(f.createdAt)],
+    });
+  }
+
+  return <ClientFeed initialPosts={data} currentUserId={userId} initialFolders={userFolders} />;
 }

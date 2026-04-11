@@ -134,9 +134,9 @@ export default function UploadModal({ isOpen, onClose }: UploadModalProps) {
               {stepLabels.map((label, i) => (
                 <div key={label} className="flex items-center">
                   <div className={`flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full transition-all
-                    ${i === stepIndex ? "text-white bg-[#FE2C55]/20 border border-[#FE2C55]/40" : i < stepIndex ? "text-[#FE2C55]" : "text-white/20"}`}>
+                    ${i === stepIndex ? "text-white bg-[#FACC15]/20 border border-[#FACC15]/40" : i < stepIndex ? "text-[#FACC15]" : "text-white/20"}`}>
                     <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold flex-shrink-0
-                      ${i <= stepIndex ? "bg-[#FE2C55] text-white" : "bg-white/10 text-white/30"}`}>
+                      ${i <= stepIndex ? "bg-[#FACC15] text-white" : "bg-white/10 text-white/30"}`}>
                       {i < stepIndex ? "✓" : i + 1}
                     </span>
                     {label}
@@ -161,17 +161,17 @@ export default function UploadModal({ isOpen, onClose }: UploadModalProps) {
                     onDrop={handleDrop}
                     onClick={() => fileInputRef.current?.click()}
                     className={`flex flex-col items-center justify-center gap-5 p-14 rounded-2xl border-2 border-dashed transition-all duration-200 cursor-pointer
-                      ${isDragging ? "border-[#FE2C55] bg-[#FE2C55]/8 scale-[1.01]" : "border-white/12 bg-white/3 hover:border-white/25 hover:bg-white/5"}`}
+                      ${isDragging ? "border-[#FACC15] bg-[#FACC15]/8 scale-[1.01]" : "border-white/12 bg-white/3 hover:border-white/25 hover:bg-white/5"}`}
                   >
-                    <div className={`w-16 h-16 rounded-2xl flex items-center justify-center transition-all ${isDragging ? "bg-[#FE2C55]/20" : "bg-white/8"}`}>
-                      <FilePlus2 size={30} className={isDragging ? "text-[#FE2C55]" : "text-white/50"} />
+                    <div className={`w-16 h-16 rounded-2xl flex items-center justify-center transition-all ${isDragging ? "bg-[#FACC15]/20" : "bg-white/8"}`}>
+                      <FilePlus2 size={30} className={isDragging ? "text-[#FACC15]" : "text-white/50"} />
                     </div>
                     <div className="text-center">
                       <p className="text-white font-semibold text-base">{isDragging ? "Lepaskan file di sini!" : "Klik atau seret file ke sini"}</p>
                       <p className="text-white/35 text-sm mt-1">Video atau gambar dari komputer</p>
                     </div>
                     <button type="button" onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
-                      className="px-7 py-2.5 bg-[#FE2C55] hover:bg-[#ff4d6d] text-white font-bold rounded-xl transition-all shadow-[0_4px_20px_rgba(254,44,85,0.35)] text-sm">
+                      className="px-7 py-2.5 bg-[#FACC15] hover:bg-[#FDE047] text-white font-bold rounded-xl transition-all shadow-[0_4px_20px_rgba(250,204,21,0.35)] text-sm">
                       Pilih File
                     </button>
                   </div>
@@ -211,18 +211,18 @@ export default function UploadModal({ isOpen, onClose }: UploadModalProps) {
                       <label className="block text-white text-sm font-semibold mb-2">Keterangan <span className="text-white/30 font-normal">(opsional)</span></label>
                       <textarea value={caption} onChange={(e) => setCaption(e.target.value)}
                         placeholder="Ceritakan momen ini..." maxLength={300} rows={4}
-                        className="w-full bg-white/5 border border-white/10 focus:border-[#FE2C55]/50 rounded-xl p-3.5 text-white text-sm placeholder:text-white/20 focus:outline-none transition-all resize-none" />
+                        className="w-full bg-white/5 border border-white/10 focus:border-[#FACC15]/50 rounded-xl p-3.5 text-white text-sm placeholder:text-white/20 focus:outline-none transition-all resize-none" />
                       <p className="text-white/20 text-xs text-right mt-1">{caption.length}/300</p>
                     </div>
                     <div>
                       <label className="flex items-center gap-1.5 text-white text-sm font-semibold mb-2">
-                        <Sparkles size={13} className="text-[#FE2C55]" />
+                        <Sparkles size={13} className="text-[#FACC15]" />
                         Konteks Film / Seri
                         <span className="text-white/30 font-normal text-xs">(AI Spoiler Shield)</span>
                       </label>
                       <input type="text" value={context} onChange={(e) => setContext(e.target.value)}
                         placeholder="Contoh: One Piece, Avengers..."
-                        className="w-full bg-white/5 border border-white/10 focus:border-[#FE2C55]/50 rounded-xl px-3.5 py-3 text-white text-sm placeholder:text-white/20 focus:outline-none transition-all" />
+                        className="w-full bg-white/5 border border-white/10 focus:border-[#FACC15]/50 rounded-xl px-3.5 py-3 text-white text-sm placeholder:text-white/20 focus:outline-none transition-all" />
                     </div>
                     <div className="flex gap-2 mt-auto pt-1">
                       <button onClick={() => { setStep("pick"); setError(null); }}
@@ -230,7 +230,7 @@ export default function UploadModal({ isOpen, onClose }: UploadModalProps) {
                         ← Kembali
                       </button>
                       <button onClick={handlePublish}
-                        className="flex-1 py-2.5 bg-[#FE2C55] hover:bg-[#ff4d6d] text-white font-bold rounded-xl text-sm transition-all shadow-[0_4px_20px_rgba(254,44,85,0.3)]">
+                        className="flex-1 py-2.5 bg-[#FACC15] hover:bg-[#FDE047] text-white font-bold rounded-xl text-sm transition-all shadow-[0_4px_20px_rgba(250,204,21,0.3)]">
                         🚀 Publikasikan
                       </button>
                     </div>
@@ -244,13 +244,13 @@ export default function UploadModal({ isOpen, onClose }: UploadModalProps) {
                   <div className="relative w-24 h-24">
                     <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
                       <circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="8" />
-                      <motion.circle cx="50" cy="50" r="44" fill="none" stroke="#FE2C55" strokeWidth="8" strokeLinecap="round"
+                      <motion.circle cx="50" cy="50" r="44" fill="none" stroke="#FACC15" strokeWidth="8" strokeLinecap="round"
                         strokeDasharray={276.46}
                         animate={{ strokeDashoffset: 276.46 * (1 - uploadProgress / 100) }}
                         transition={{ duration: 0.3 }} />
                     </svg>
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <Upload size={26} className="text-[#FE2C55]" />
+                      <Upload size={26} className="text-[#FACC15]" />
                     </div>
                   </div>
                   <div className="text-center">
@@ -258,7 +258,7 @@ export default function UploadModal({ isOpen, onClose }: UploadModalProps) {
                     <p className="text-white/40 text-sm mt-1">{uploadProgress}% selesai</p>
                   </div>
                   <div className="w-full max-w-xs h-1.5 bg-white/8 rounded-full overflow-hidden">
-                    <motion.div className="h-full bg-[#FE2C55] rounded-full" animate={{ width: `${uploadProgress}%` }} transition={{ duration: 0.3 }} />
+                    <motion.div className="h-full bg-[#FACC15] rounded-full" animate={{ width: `${uploadProgress}%` }} transition={{ duration: 0.3 }} />
                   </div>
                 </div>
               )}

@@ -4,6 +4,12 @@ Nukev adalah platform berbagi video dan gambar vertikal (9:16) yang dirancang un
 
 Repositori ini mengelola tiga layanan yang terpisah secara arsitektural — **Frontend**, **Backend**, dan **AI Backend** — sehingga masing-masing dapat dikembangkan, diuji, diskalakan, dan di-deploy secara independen.
 
+| Layanan | Stack | Deployment Produksi |
+|---|---|---|
+| **1. Frontend** | Next.js 14 (App Router), Tailwind CSS, Clerk, UploadThing | https://nukev.vercel.app |
+| **2. Backend** | Go 1.22, Gin, pgx/v5 (Neon PostgreSQL), Clerk SDK Go v2 | https://nukev-backend.vercel.app |
+| **3. AI Backend** | Python, FastAPI, Groq (`qwen/qwen3.8-27b`), TMDB API v3 | https://asdjbfag-nukev-ai-api.hf.space |
+
 ---
 
 ## Latar Belakang Masalah
@@ -133,9 +139,10 @@ Lapisan logika bisnis utama dan akses database dibangun secara terpisah mengguna
 - **Hidrasi Feed Tanpa N+1 Query**: Endpoint `GET /api/v1/posts` memuat postingan beserta profil pembuat, daftar *followers*, komentar, *likes*, dan *bookmarks* menggunakan query batch (`WHERE ... = ANY($1)`), lalu merakit strukturnya di memori Go.
 - **Integritas Transaksional (ACID)**: Operasi multi-langkah seperti toggle like (insert/delete baris `likes` + pembaruan kolom `likes_count`), penghapusan komentar beserta balasan dan like-nya, pembaruan daftar folder bookmark, serta duplikasi folder dijalankan di dalam transaksi PostgreSQL (`pgx.Tx`).
 - **AI Gateway & Spoiler Hint**: Bertindak sebagai pintu tunggal dari Frontend menuju FastAPI AI Backend (`/api/v1/ai/validate-spoiler`, `/api/v1/ai/analyze-media`) serta menghasilkan *Komentar Samaran* langsung melalui Groq Chat Completions API (`qwen/qwen3.8-27b`).
+- **Dual-Entrypoint Portability & Ketahanan Koneksi**: Seluruh definisi route dipusatkan di `pkg/server/router.go` dan dipakai bersama oleh dua entrypoint — `api/index.go` (+ `vercel.json`) untuk deployment serverless di Vercel Go Runtime dengan *lazy singleton initialization* berbasis `sync.Mutex`, serta `cmd/server/main.go` (+ `Dockerfile`) untuk eksekusi lokal maupun container standar. Proses koneksi awal `pgxpool` ke Neon PostgreSQL menerapkan retry otomatis 3 kali (jeda 2 detik) untuk mengantisipasi *cold start* database atau gangguan DNS sesaat.
 
 **Alasan pemilihan teknologi:**
-- **Go + Gin**: Memisahkan backend aplikasi dari Next.js memberikan *footprint* memori yang rendah, waktu *cold start* singkat saat di-deploy berbasis container, serta penanganan konkurensi yang kuat untuk kombinasi query database dan panggilan HTTP ke layanan AI eksternal.
+- **Go + Gin**: Memisahkan backend aplikasi dari Next.js memberikan *footprint* memori yang rendah, waktu *cold start* singkat baik pada runtime serverless maupun container, serta penanganan konkurensi yang kuat untuk kombinasi query database dan panggilan HTTP ke layanan AI eksternal. Paket domain ditempatkan di bawah `pkg/` (bukan `internal/`) agar kompatibel dengan modul pembungkus (*wrapper*) pada builder Go di Vercel.
 - **`pgx/v5` (pgxpool) dibanding ORM berat**: SQL eksplisit memberikan kontrol penuh terhadap indeks, transaksi, klausa `ON CONFLICT`, dan batching `ANY($1)`, sekaligus menghindari overhead refleksi dan query tersembunyi yang sering muncul pada ORM.
 - **Neon PostgreSQL**: Skema Nukev sangat relasional — meliputi relasi *self-referencing* pada `folders.parent_id` dan `comments.parent_id`, *cascading delete*, serta *composite unique constraint* pada `likes`, `comment_likes`, `bookmarks`, dan `follows`. Neon menyediakan PostgreSQL standar yang cocok untuk model deployment serverless/cloud.
 
@@ -205,6 +212,7 @@ Beberapa keputusan desain yang diterapkan secara sadar dalam sistem ini:
 - **Denormalisasi `likes_count`**: Jumlah like disimpan langsung pada tabel `posts` dan `comments` serta diperbarui di dalam transaksi yang sama dengan tabel `likes` / `comment_likes`. Pembacaan feed menjadi lebih cepat karena tidak memerlukan agregasi `COUNT(*)` pada setiap permintaan.
 - **Caching *Komentar Samaran* di sisi klien**: Permintaan hint LLM untuk satu komentar disimpan di `localStorage` dengan kunci `nukev_hint_<commentId>` dan menyediakan tombol *regenerate* eksplisit, sehingga pengguna yang membuka-tutup petunjuk tidak memicu pemanggilan API berulang.
 - **Pemisahan otoritas upload dan metadata**: UploadThing menangani penyimpanan file media dan mengembalikan URL publik, sedangkan Go Backend hanya memvalidasi dan menyimpan metadata URL tersebut ke PostgreSQL.
+- **Lazy initialization dengan `sync.Mutex` (bukan `sync.Once`) pada adapter serverless Go**: Pada `Backend/api/index.go`, inisialisasi `pgxpool` dan Gin engine menggunakan `sync.Mutex` agar jika percobaan inisialisasi pertama gagal (misalnya Neon sedang bangun dari idle), request berikutnya tetap dapat mencoba inisialisasi ulang tanpa membuat instance serverless gagal permanen.
 
 ---
 
@@ -324,10 +332,10 @@ Aplikasi dapat diakses di `http://localhost:3000`.
 
 Setiap folder didesain agar dapat dideploy ke layanan hosting berbeda sesuai karakteristik runtime-nya:
 
-| Layanan | Root Directory | Target Hosting | Environment Variables Wajib |
-|---|---|---|---|
-| **Frontend** | `Frontend` | Vercel | `BACKEND_API_URL`, `NEXT_PUBLIC_BACKEND_API_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `UPLOADTHING_TOKEN` |
-| **Backend** | `Backend` | Railway / Render / Fly.io / Cloud Run (`Dockerfile`) | `PORT`, `GIN_MODE=release`, `DATABASE_URL`, `CLERK_SECRET_KEY`, `AI_BACKEND_URL`, `GROQ_API_KEY`, `CORS_ORIGINS` |
-| **AI Backend** | `AI Backend` | Hugging Face Spaces / Railway / Render (`Dockerfile`) | `GROQ_API_KEY`, `TMDB_API_KEY`, `TMDB_READ_ACCESS_TOKEN`, `BACKEND_CORS_ORIGINS` |
+| Layanan | Root Directory | Target Hosting | URL Produksi | Environment Variables Wajib |
+|---|---|---|---|---|
+| **1. Frontend** | `Frontend` | Vercel (proyek `nukev`) | `https://nukev.vercel.app` | `BACKEND_API_URL`, `NEXT_PUBLIC_BACKEND_API_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `UPLOADTHING_TOKEN` |
+| **2. Backend** | `Backend` | Vercel Go Runtime (proyek terpisah `nukev-backend`), atau container host via `Dockerfile` (Railway / Render / Fly.io / Cloud Run) | `https://nukev-backend.vercel.app` | `GIN_MODE=release`, `DATABASE_URL`, `CLERK_SECRET_KEY`, `AI_BACKEND_URL`, `GROQ_API_KEY`, `CORS_ORIGINS` (`PORT` untuk mode container) |
+| **3. AI Backend** | `AI Backend` | Hugging Face Spaces (`Dockerfile`), atau Railway / Render | `https://asdjbfag-nukev-ai-api.hf.space` | `GROQ_API_KEY`, `TMDB_API_KEY`, `TMDB_READ_ACCESS_TOKEN`, `BACKEND_CORS_ORIGINS` |
 
-Pastikan urutan deployment dimulai dari **AI Backend**, dilanjutkan **Backend** (mengisi `AI_BACKEND_URL` dengan URL publik AI Backend), lalu **Frontend** (mengisi `BACKEND_API_URL` dengan URL publik Backend dan mendaftarkan domain Frontend pada `CORS_ORIGINS` di Backend).
+Pastikan urutan deployment dimulai dari **AI Backend**, dilanjutkan **Backend** (mengisi `AI_BACKEND_URL` dengan URL publik AI Backend dan menonaktifkan Vercel Deployment Protection / SSO pada proyek API agar request server-to-server tidak tertahan), lalu **Frontend** (mengisi `BACKEND_API_URL` dengan URL publik Backend dan mendaftarkan domain Frontend pada `CORS_ORIGINS` di Backend).

@@ -29,7 +29,7 @@ Standalone REST API backend untuk aplikasi **Nukev**, dibangun dengan **Go (Gola
 | `POST` | `/api/v1/profiles/:userId/follow` | Clerk JWT | Follow / unfollow kreator |
 | `POST` | `/api/v1/ai/validate-spoiler` | Public | Proxy validasi spoiler ke FastAPI AI Backend |
 | `POST` | `/api/v1/ai/analyze-media` | Public | Proxy analisis poster/frame film ke FastAPI AI Backend |
-| `POST` | `/api/v1/ai/spoiler-hint` | Public | Generate petunjuk samar (Groq `llama-3.1-8b-instant`) |
+| `POST` | `/api/v1/ai/spoiler-hint` | Public | Generate petunjuk samar (Groq `qwen/qwen3.8-27b`) |
 
 ## Menjalankan Secara Lokal
 
@@ -41,12 +41,17 @@ Standalone REST API backend untuk aplikasi **Nukev**, dibangun dengan **Go (Gola
    go run ./cmd/server
    ```
 
-## Deployment (Docker / Railway / Render / Fly.io / Cloud Run)
+## Deployment
 
-Project ini sudah menyertakan `Dockerfile` multi-stage. Pastikan environment variables berikut diset di platform hosting:
+Backend mendukung dua mode deployment dengan shared router (`pkg/server/router.go`):
+1. **Vercel Go Runtime (Serverless — Produksi saat ini: `https://nukev-backend.vercel.app`)**: Menggunakan `api/index.go` dan `vercel.json` dengan `Root Directory: Backend`.
+2. **Docker / Container Host (Railway / Render / Fly.io / Cloud Run)**: Menggunakan `Dockerfile` multi-stage dengan entrypoint `cmd/server/main.go`.
+
+Environment variables yang dibutuhkan:
 - `DATABASE_URL`
 - `CLERK_SECRET_KEY`
 - `AI_BACKEND_URL`
 - `GROQ_API_KEY`
 - `CORS_ORIGINS` (misal: `https://nukev.vercel.app`)
-- `PORT` (default `8080`)
+- `GIN_MODE=release`
+- `PORT` (opsional, default `8080` untuk mode lokal/Docker)

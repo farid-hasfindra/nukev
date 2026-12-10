@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -18,7 +19,7 @@ type Config struct {
 	CORSOrigins    []string
 }
 
-func Load() *Config {
+func LoadSafe() (*Config, error) {
 	// Load .env if present (ignore only when file does not exist)
 	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
 		log.Printf("WARNING: failed to parse .env file: %v", err)
@@ -28,7 +29,7 @@ func Load() *Config {
 	ginMode := getEnv("GIN_MODE", "debug")
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
-		log.Fatal("DATABASE_URL environment variable is required")
+		return nil, fmt.Errorf("DATABASE_URL environment variable is required")
 	}
 
 	clerkKey := os.Getenv("CLERK_SECRET_KEY")
@@ -56,7 +57,15 @@ func Load() *Config {
 		AIBackendURL:   aiURL,
 		GroqAPIKey:     groqKey,
 		CORSOrigins:    origins,
+	}, nil
+}
+
+func Load() *Config {
+	cfg, err := LoadSafe()
+	if err != nil {
+		log.Fatal(err)
 	}
+	return cfg
 }
 
 func getEnv(key, fallback string) string {

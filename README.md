@@ -223,18 +223,21 @@ nukev/
 │   └── package.json
 │
 ├── Backend/                         # Go + Gin REST API
+│   ├── api/index.go                 # Entrypoint serverless (Vercel Go Function)
 │   ├── cmd/
-│   │   ├── server/main.go           # Entry point server & registrasi route
+│   │   ├── server/main.go           # Entry point server & registrasi route (lokal / Docker)
 │   │   └── seed/main.go             # CLI seeder data awal ke PostgreSQL
-│   ├── internal/
+│   ├── pkg/
 │   │   ├── config/                  # Loader konfigurasi environment
 │   │   ├── database/                # Koneksi pgxpool ke Neon PostgreSQL
 │   │   ├── middleware/              # Clerk JWT verification (RequireAuth & OptionalAuth)
 │   │   ├── models/                  # Struct domain & kontrak JSON
+│   │   ├── server/                  # Shared Gin router setup
 │   │   ├── services/                # Profile sync (Clerk) & AI gateway (FastAPI + Groq)
 │   │   └── handlers/                # HTTP handlers (health, posts, comments, folders, bookmarks, profiles, ai)
 │   ├── migrations/0000_init.sql     # DDL skema PostgreSQL
 │   ├── Dockerfile                   # Multi-stage build Alpine
+│   ├── vercel.json                  # Konfigurasi routing Vercel Go Runtime
 │   ├── .env.example
 │   └── go.mod
 │

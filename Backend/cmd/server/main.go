@@ -3,9 +3,9 @@ package main
 import (
 	"log"
 
-	"nukev-backend/internal/config"
-	"nukev-backend/internal/database"
-	"nukev-backend/internal/server"
+	"nukev-backend/pkg/config"
+	"nukev-backend/pkg/database"
+	"nukev-backend/pkg/server"
 )
 
 func main() {

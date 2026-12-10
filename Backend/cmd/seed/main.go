@@ -4,8 +4,8 @@ import (
 	"context"
 	"log"
 
-	"nukev-backend/internal/config"
-	"nukev-backend/internal/database"
+	"nukev-backend/pkg/config"
+	"nukev-backend/pkg/database"
 )
 
 func main() {
@@ -55,7 +55,7 @@ func main() {
 		userID, mediaURL, mediaType, caption, context string
 	}{
 		{"seed_user_alex", "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&auto=format&fit=crop&q=80", "image", "Golden hour di puncak Rinjani. Worth every step of the climb.", "Travel Indonesia Rinjani Lombok Sunset Mountain"},
-		{"seed_user_movie", "https://images.unsplash.com/photo-1460881680858-30d872d5b530?w=800&auto=format&fit=crop&q=80", "image", "Endgame vs Infinity War — mana yang lebih epik menurut kalian? (HATI-HATI SPOILER ya...)", "Marvel Avengers Endgame Infinity War MCU Superhero"},
+		{"seed_user_movie", "https://images.unsplash.com/photo-1460881680858-30d872d5b530?w=800&auto=format&fit=crop&q=80", "image", "Endgame vs Infinity War â€” mana yang lebih epik menurut kalian? (HATI-HATI SPOILER ya...)", "Marvel Avengers Endgame Infinity War MCU Superhero"},
 		{"seed_user_chef", "https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=800&auto=format&fit=crop&q=80", "image", "Rendang 6 jam akhirnya jadi! Resep lengkap di bio.", "Resep Masakan Indonesia Rendang Kuliner Food"},
 		{"seed_user_tech", "https://images.unsplash.com/photo-1677442135703-1787eea5ce01?w=800&auto=format&fit=crop&q=80", "image", "5 tools AI yang mengubah cara saya kerja sebagai developer.", "AI Tools Developer Productivity Software Engineering Technology"},
 		{"seed_user_fitness", "https://images.unsplash.com/photo-1517836357463-d25dfeac3438?w=800&auto=format&fit=crop&q=80", "image", "Morning run 5km selesai! Mulai hari dengan bergerak.", "Fitness Running Exercise Morning Workout Health Lifestyle"},

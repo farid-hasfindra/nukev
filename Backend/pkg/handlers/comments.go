@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"nukev-backend/internal/middleware"
-	"nukev-backend/internal/services"
+	"nukev-backend/pkg/middleware"
+	"nukev-backend/pkg/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"

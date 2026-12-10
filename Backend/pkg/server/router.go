@@ -3,10 +3,10 @@ package server
 import (
 	"time"
 
-	"nukev-backend/internal/config"
-	"nukev-backend/internal/handlers"
-	"nukev-backend/internal/middleware"
-	"nukev-backend/internal/services"
+	"nukev-backend/pkg/config"
+	"nukev-backend/pkg/handlers"
+	"nukev-backend/pkg/middleware"
+	"nukev-backend/pkg/services"
 
 	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/gin-contrib/cors"

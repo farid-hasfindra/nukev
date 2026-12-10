@@ -4,7 +4,7 @@ import (
 	"log"
 	"net/http"
 
-	"nukev-backend/internal/services"
+	"nukev-backend/pkg/services"
 
 	"github.com/gin-gonic/gin"
 )

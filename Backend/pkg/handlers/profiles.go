@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	"nukev-backend/internal/middleware"
-	"nukev-backend/internal/models"
-	"nukev-backend/internal/services"
+	"nukev-backend/pkg/middleware"
+	"nukev-backend/pkg/models"
+	"nukev-backend/pkg/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
